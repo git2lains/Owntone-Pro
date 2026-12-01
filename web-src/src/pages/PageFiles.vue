@@ -8,13 +8,31 @@
         :button="{ handler: openDetails, icon: 'dots-horizontal' }"
       />
       <control-button
-        :button="{ handler: play, icon: 'play', key: 'actions.play' }"
+        :button="{
+          handler: uiStore.toggleClickPlayMode,
+          icon: 'swap-horizontal',
+          key:
+            uiStore.clickPlayMode === 'insert'
+              ? 'actions.mode-insert'
+              : 'actions.mode-replace'
+        }"
+        :class="{ 'is-success is-light': uiStore.clickPlayMode === 'insert' }"
+      />
+      <control-button
+        :button="{ handler: playAllShuffle, icon: 'shuffle', key: 'actions.shuffle' }"
+      />
+      <control-button
+        :button="{ handler: play, icon: 'play', key: 'actions.play-all' }"
       />
     </template>
     <template #content>
       <list-directories :items="directories" />
       <list-playlists :items="playlists" />
-      <list-tracks :items="tracks" icon="file-music-outline" />
+      <list-tracks
+        :items="tracks"
+        :uris="trackUris"
+        icon="file-music-outline"
+      />
     </template>
   </content-with-heading>
   <modal-dialog-playable
@@ -39,8 +57,10 @@ import queue from '@/api/queue'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { useUIStore } from '@/stores/ui'
 
 const configurationStore = useConfigurationStore()
+const uiStore = useUIStore()
 const route = useRoute()
 const { t } = useI18n()
 
@@ -52,8 +72,16 @@ const tracks = ref(new GroupedList())
 const current = computed(() => route.query?.directory || '/')
 
 const expression = computed(
-  () => `path starts with "${current.value.replace(/\/?$/u, '/')}" order by path asc`
+  () =>
+    `path starts with "${current.value.replace(/\/?$/u, '/')}" order by path asc`
 )
+
+const trackUris = computed(() => {
+  if (tracks.value.items.length === 0 || tracks.value.items.length > 250) {
+    return ''
+  }
+  return tracks.value.items.map((item) => item.uri).join(',')
+})
 
 const name = computed(() => {
   if (current.value !== '/') {
@@ -78,6 +106,10 @@ const openDetails = () => {
 
 const play = () => {
   queue.playExpression(expression.value, false)
+}
+
+const playAllShuffle = () => {
+  queue.playExpression(expression.value, true)
 }
 
 const transform = (path) => ({

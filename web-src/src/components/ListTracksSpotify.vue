@@ -45,7 +45,10 @@ const showDetailsModal = ref(false)
 
 const open = (item) => {
   if (item.is_playable) {
-    queue.playUri(props.contextUri || item.uri, false, item.position || 0)
+    queue.playTrackSmart(item, {
+      position: item.position || 0,
+      uris: props.contextUri || item.uri
+    })
   }
 }
 

@@ -114,6 +114,7 @@ owntone_SOURCES = main.c \
 	misc.c misc.h \
 	misc_json.c misc_json.h \
 	misc_xml.c misc_xml.h \
+	lyrics_helper.c lyrics_helper.h \
 	rng.c rng.h \
 	smartpl_query.c smartpl_query.h \
 	player.c player.h \

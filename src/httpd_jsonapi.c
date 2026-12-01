@@ -49,6 +49,7 @@
 #include "library.h"
 #include "listenbrainz.h"
 #include "logger.h"
+#include "lyrics_helper.h"
 #include "misc.h"
 #include "misc_json.h"
 #include "player.h"
@@ -3298,6 +3299,28 @@ jsonapi_reply_library_tracks_get_byid(struct httpd_request *hreq)
     }
 
   reply = track_to_json(&dbmfi);
+  if (reply && (!dbmfi.lyrics || !dbmfi.lyrics[0]))
+    {
+      int tid = 0;
+      int dkind = DATA_KIND_FILE;
+      int len_ms = 0;
+      struct lyrics_result lres;
+
+      safe_atoi32(dbmfi.id, &tid);
+      safe_atoi32(dbmfi.data_kind, &dkind);
+      safe_atoi32(dbmfi.song_length, &len_ms);
+      if (lyrics_resolve(tid, dbmfi.path, dkind, dbmfi.lyrics, dbmfi.title,
+                         dbmfi.artist, dbmfi.album, len_ms, false, &lres) == 0)
+	{
+	  if (lres.lyrics_utf8)
+	    safe_json_add_string(reply, "lyrics", lres.lyrics_utf8);
+	  if (lres.lyrics_base64)
+	    safe_json_add_string(reply, "lyrics_base64", lres.lyrics_base64);
+	  if (lres.source)
+	    safe_json_add_string(reply, "lyrics_source", lres.source);
+	  lyrics_result_free(&lres);
+	}
+    }
 
   ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
   if (ret < 0)
@@ -3498,6 +3521,114 @@ jsonapi_reply_library_track_playlists(struct httpd_request *hreq)
     return HTTP_INTERNAL;
 
   return HTTP_OK;
+}
+
+static int
+jsonapi_reply_library_track_lyrics_get(struct httpd_request *hreq)
+{
+  struct query_params query_params;
+  struct db_media_file_info dbmfi;
+  struct lyrics_result lres;
+  const char *online_param;
+  bool allow_online = false;
+  int tid = 0;
+  int dkind = DATA_KIND_FILE;
+  int len_ms = 0;
+  json_object *reply = NULL;
+  bool notfound = false;
+  int ret = 0;
+
+  httpd_response_not_cachable(hreq);
+
+  if (safe_atoi32(hreq->path_parts[3], &tid) < 0 || tid <= 0)
+    return HTTP_BADREQUEST;
+
+  online_param = httpd_query_value_find(hreq->query, "online");
+  if (online_param && (strcmp(online_param, "1") == 0 || strcmp(online_param, "true") == 0))
+    allow_online = true;
+
+  memset(&query_params, 0, sizeof(struct query_params));
+  query_params.type = Q_ITEMS;
+  query_params.filter = db_mprintf("(f.id = %d)", tid);
+
+  ret = db_query_start(&query_params);
+  if (ret < 0)
+    goto error;
+
+  ret = db_query_fetch_file(&dbmfi, &query_params);
+  if (ret < 0)
+    goto error;
+  else if (ret == 1)
+    {
+      ret = -1;
+      notfound = true;
+      goto error;
+    }
+
+  safe_atoi32(dbmfi.data_kind, &dkind);
+  safe_atoi32(dbmfi.song_length, &len_ms);
+
+  memset(&lres, 0, sizeof(lres));
+  lyrics_resolve(tid, dbmfi.path, dkind, dbmfi.lyrics, dbmfi.title,
+                 dbmfi.artist, dbmfi.album, len_ms, allow_online, &lres);
+
+  reply = json_object_new_object();
+  json_object_object_add(reply, "track_id", json_object_new_int(tid));
+  safe_json_add_string(reply, "source", lres.source ? lres.source : "none");
+  if (lres.lyrics_utf8)
+    safe_json_add_string(reply, "lyrics", lres.lyrics_utf8);
+  if (lres.lyrics_base64)
+    safe_json_add_string(reply, "lyrics_base64", lres.lyrics_base64);
+  if (lres.matched_path)
+    safe_json_add_string(reply, "matched_path", lres.matched_path);
+
+  lyrics_result_free(&lres);
+
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+
+ error:
+  db_query_end(&query_params);
+  free(query_params.filter);
+  jparse_free(reply);
+
+  if (ret < 0)
+    return notfound ? HTTP_NOTFOUND : HTTP_INTERNAL;
+
+  return HTTP_OK;
+}
+
+static int
+jsonapi_reply_library_track_lyrics_post(struct httpd_request *hreq)
+{
+  int track_id = 0;
+  json_object *request = NULL;
+  json_object *reply = NULL;
+  const char *lyrics_str;
+  int ret;
+
+  if (safe_atoi32(hreq->path_parts[3], &track_id) < 0 || !db_file_id_exists(track_id))
+    return HTTP_NOTFOUND;
+
+  request = jparse_obj_from_evbuffer(hreq->in_body);
+  if (!request || !jparse_contains_key(request, "lyrics", json_type_string))
+    {
+      jparse_free(request);
+      return HTTP_BADREQUEST;
+    }
+
+  lyrics_str = jparse_str_from_obj(request, "lyrics");
+  ret = lyrics_save_custom(track_id, lyrics_str);
+  jparse_free(request);
+
+  if (ret < 0)
+    return HTTP_INTERNAL;
+
+  reply = json_object_new_object();
+  json_object_object_add(reply, "ok", json_object_new_boolean(true));
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
 }
 
 static int
@@ -4735,6 +4866,8 @@ static struct httpd_uri_map adm_handlers[] =
     { HTTPD_METHOD_PUT,    "^/api/library/tracks$",                        jsonapi_reply_library_tracks_put },
     { HTTPD_METHOD_GET,    "^/api/library/tracks/[[:digit:]]+$",           jsonapi_reply_library_tracks_get_byid },
     { HTTPD_METHOD_PUT,    "^/api/library/tracks/[[:digit:]]+$",           jsonapi_reply_library_tracks_put_byid },
+    { HTTPD_METHOD_GET,    "^/api/library/tracks/[[:digit:]]+/lyrics$",    jsonapi_reply_library_track_lyrics_get },
+    { HTTPD_METHOD_POST,   "^/api/library/tracks/[[:digit:]]+/lyrics$",    jsonapi_reply_library_track_lyrics_post },
     { HTTPD_METHOD_GET,    "^/api/library/tracks/[[:digit:]]+/playlists$", jsonapi_reply_library_track_playlists },
     { HTTPD_METHOD_GET,    "^/api/library/(genres|composers)$",            jsonapi_reply_library_browse },
     { HTTPD_METHOD_GET,    "^/api/library/(genres|composers)/.*$",         jsonapi_reply_library_browseitem },

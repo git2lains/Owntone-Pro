@@ -1,215 +1,277 @@
 <template>
-  <div
-    class="is-overlay"
-    :class="{
-      'is-synchronised': lyrics.synchronised,
-      'is-unsynchronised': !lyrics.synchronised
-    }"
-  >
-    <template v-for="(verse, index) in visibleVerses" :key="index">
-      <div v-if="isVerseHighlighted(index)" class="title is-5 my-5">
-        <span
-          v-for="(word, wordIndex) in verse.words"
-          :key="wordIndex"
-          :class="{ 'is-highlighted': isWordHighlighted(word) }"
-          v-text="word.text"
-        />
+  <div class="lyrics-panel">
+    <div class="lyrics-toolbar">
+      <span class="tag is-rounded is-light is-small" v-text="sourceLabel" />
+      <div class="lyrics-tools">
+        <div
+          v-if="parsed.synchronised"
+          class="buttons has-addons mb-0 is-flex-wrap-nowrap"
+        >
+          <button
+            class="button is-small is-rounded"
+            :title="$t('lyrics.offset-earlier')"
+            @click="adjustOffset(-500)"
+          >
+            <mdicon class="icon" name="minus" size="14" />
+          </button>
+          <button
+            class="button is-small"
+            :title="$t('lyrics.offset-reset')"
+            @click="resetOffset"
+          >
+            <span class="is-size-7" v-text="offsetLabel" />
+          </button>
+          <button
+            class="button is-small is-rounded"
+            :title="$t('lyrics.offset-later')"
+            @click="adjustOffset(500)"
+          >
+            <mdicon class="icon" name="plus" size="14" />
+          </button>
+        </div>
+        <button
+          v-if="userScrolling && parsed.synchronised"
+          class="button is-small is-rounded is-success is-light"
+          :title="$t('lyrics.center-active')"
+          @click="recenterActive"
+        >
+          <mdicon class="icon" name="crosshairs-gps" size="15" />
+        </button>
+        <button
+          class="button is-small is-rounded"
+          :class="{ 'is-loading': playerStore.lyricsLoading }"
+          :disabled="!trackId || playerStore.lyricsLoading"
+          :title="$t('lyrics.search-online')"
+          @click="searchOnline"
+        >
+          <mdicon class="icon" name="cloud-search-outline" size="15" />
+        </button>
+        <button
+          class="button is-small is-rounded"
+          :disabled="!trackId"
+          :title="$t('lyrics.edit')"
+          @click="showEditor = true"
+        >
+          <mdicon class="icon" name="file-edit-outline" size="15" />
+        </button>
       </div>
-      <div v-else class="verse" v-text="verse.text" />
-    </template>
+    </div>
+
+    <div
+      ref="scrollContainer"
+      class="lyrics-scroll"
+      @wheel.passive="onUserScroll"
+      @touchstart.passive="onUserScroll"
+      @scroll.passive="onNativeScroll"
+    >
+      <div v-if="playerStore.lyricsLoading" class="lyrics-empty">
+        <mdicon class="icon mdi-spin mb-2" name="loading" size="28" />
+        <p class="is-size-6 has-text-grey" v-text="$t('lyrics.loading')" />
+      </div>
+
+      <div v-else-if="parsed.verses.length === 0" class="lyrics-empty">
+        <mdicon class="icon has-text-grey-light mb-2" name="music-note" size="36" />
+        <p class="is-size-6 has-text-grey mb-4" v-text="$t('lyrics.empty')" />
+        <div class="buttons is-centered">
+          <button
+            class="button is-small is-rounded is-success is-light"
+            :disabled="!trackId"
+            @click="searchOnline"
+          >
+            <mdicon class="icon" name="cloud-search-outline" size="16" />
+            <span v-text="$t('lyrics.search-online')" />
+          </button>
+          <button
+            class="button is-small is-rounded"
+            :disabled="!trackId"
+            @click="showEditor = true"
+          >
+            <mdicon class="icon" name="file-edit-outline" size="16" />
+            <span v-text="$t('lyrics.import-edit')" />
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="lyrics-list">
+        <div class="lyrics-spacer" />
+        <div
+          v-for="(verse, index) in parsed.verses"
+          :key="`${index}-${verse.time}`"
+          :ref="(el) => setVerseRef(el, index)"
+          class="lyrics-line"
+          :class="{
+            'is-active': parsed.synchronised && index === activeIndex,
+            'is-clickable': parsed.synchronised && !isNaN(verse.time)
+          }"
+          @click="seekToVerse(verse)"
+        >
+          <div class="lyrics-main" v-text="verse.text" />
+          <div v-if="verse.subText" class="lyrics-sub" v-text="verse.subText" />
+        </div>
+        <div class="lyrics-spacer" />
+      </div>
+    </div>
+
+    <modal-dialog-lyrics-editor
+      :show="showEditor"
+      :track-id="trackId"
+      @close="showEditor = false"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ModalDialogLyricsEditor from '@/components/ModalDialogLyricsEditor.vue'
+import { findActiveVerseIndex } from '@/lib/LyricsParser'
+import player from '@/api/player'
+import { useI18n } from 'vue-i18n'
+import { useNotificationsStore } from '@/stores/notifications'
 import { usePlayerStore } from '@/stores/player'
+import { useQueueStore } from '@/stores/queue'
 
-const VISIBLE_VERSES = 7
-const MIDDLE_POSITION = Math.floor(VISIBLE_VERSES / 2)
-
+const TICK_INTERVAL_MS = 100
+const USER_SCROLL_LOCK_MS = 4000
 const playerStore = usePlayerStore()
+const queueStore = useQueueStore()
+const notificationsStore = useNotificationsStore()
+const { t } = useI18n()
 
-const lastUpdateTime = ref(0)
-const lyrics = ref({ synchronised: false, verses: [] })
-const time = ref(0)
-const timerId = ref(null)
+const nowMs = ref(0)
+const scrollContainer = ref(null)
+const verseRefs = ref([])
+const userScrolling = ref(false)
+const showEditor = ref(false)
+let tickTimer = null
+let scrollReleaseTimer = null
+let programScrolling = false
 
-const verseIndex = (verses) => {
-  const currentTime = time.value
-  let low = 0
-  let high = verses.length - 1
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2),
-      midTime = verses[mid].time,
-      nextTime = verses[mid + 1]?.time
-    if (midTime <= currentTime && (!nextTime || nextTime > currentTime)) {
-      return mid
-    } else if (midTime < currentTime) {
-      low = mid + 1
-    } else {
-      high = mid - 1
-    }
+const trackId = computed(() => queueStore.current?.track_id || 0)
+const parsed = computed(() => playerStore.parsedLyrics)
+const activeIndex = computed(() => {
+  if (!parsed.value.synchronised) {
+    return -1
   }
-  return -1
+  return findActiveVerseIndex(parsed.value.verses, nowMs.value)
+})
+const sourceLabel = computed(() =>
+  t(`lyrics.source.${playerStore.lyricsSource || 'none'}`)
+)
+const offsetLabel = computed(() => {
+  const sec = (playerStore.lyricsOffsetMs / 1000).toFixed(1)
+  if (playerStore.lyricsOffsetMs > 0) {
+    return `+${sec}s`
+  }
+  return `${sec}s`
+})
+const setVerseRef = (el, idx) => {
+  if (el) {
+    verseRefs.value[idx] = el
+  }
 }
-
-const tick = () => {
-  time.value = playerStore.item_progress_ms + Date.now() - lastUpdateTime.value
+const updateNowMs = () => {
+  if (playerStore.isPlaying) {
+    nowMs.value =
+      playerStore.serverProgressMs +
+      (performance.now() - playerStore.progressSyncAt)
+  } else {
+    nowMs.value = playerStore.serverProgressMs
+  }
 }
-
-const startTimer = () => {
-  if (timerId.value) {
+const applyScrollTop = (container, top, smooth) => {
+  programScrolling = true
+  let behavior = 'auto'
+  if (smooth) {
+    behavior = 'smooth'
+  }
+  container.scrollTo({ behavior, top: Math.max(0, top) })
+  window.setTimeout(() => {
+    programScrolling = false
+  }, 350)
+}
+const scrollToActive = (smooth = true) => {
+  if (userScrolling.value || activeIndex.value < 0) {
     return
   }
-  timerId.value = setInterval(tick, 100)
-}
-
-const stopTimer = () => {
-  if (timerId.value) {
-    clearInterval(timerId.value)
-    timerId.value = null
+  const container = scrollContainer.value
+  const el = verseRefs.value[activeIndex.value]
+  if (container && el) {
+    const top = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2
+    applyScrollTop(container, top, smooth)
   }
 }
-
-const updateTime = () => {
-  lastUpdateTime.value = Date.now()
-  if (playerStore.isPlaying) {
-    startTimer()
-  } else {
-    time.value = playerStore.item_progress_ms
+const onUserScroll = () => {
+  if (!parsed.value.synchronised) {
+    return
+  }
+  userScrolling.value = true
+  window.clearTimeout(scrollReleaseTimer)
+  scrollReleaseTimer = window.setTimeout(() => {
+    userScrolling.value = false
+    scrollToActive(true)
+  }, USER_SCROLL_LOCK_MS)
+}
+const onNativeScroll = () => {
+  if (!programScrolling && parsed.value.synchronised) {
+    onUserScroll()
   }
 }
-
-const visibleVerses = computed(() => {
-  const { verses, synchronised } = lyrics.value
-  let start = 0
-  let { length } = verses
-  if (synchronised) {
-    start = verseIndex(verses) - MIDDLE_POSITION
-    length = VISIBLE_VERSES
+const recenterActive = () => {
+  userScrolling.value = false
+  window.clearTimeout(scrollReleaseTimer)
+  scrollToActive(true)
+}
+const seekToVerse = async (verse) => {
+  if (!parsed.value.synchronised || isNaN(verse.time)) {
+    return
   }
-  return Array.from(
-    { length },
-    (_, i) => verses[start + i] ?? { text: '\u00A0' }
-  )
-})
-
-const parseLyrics = () => {
-  const parsed = { synchronised: false, verses: [] }
-  const regex =
-    /(?:\[(?<minutes>\d+):(?<seconds>\d+)(?:\.(?<hundredths>\d+))?\])?\s*(?<text>\S.*\S)?\s*/u
-  playerStore.lyricsContent.split('\n').forEach((line) => {
-    const match = regex.exec(line)
-    if (match) {
-      const { text, minutes, seconds, hundredths } = match.groups
-      const verse = text
-      if (verse) {
-        const position =
-          (Number(minutes) * 60 + Number(`${seconds}.${hundredths ?? 0}`)) *
-          1000
-        parsed.synchronised = !isNaN(position)
-        parsed.verses.push({ text: verse, time: position })
-      }
-    }
-  })
-  parsed.verses.forEach((verse, index, verses) => {
-    const nextTime = verses[index + 1]?.time ?? verse.time + 3000
-    const totalDuration = nextTime - verse.time
-    const words = verse.text.match(/\S+\s*/gu) || []
-    const totalLength = words.reduce((sum, word) => sum + word.length, 0)
-    let currentTime = verse.time
-    verse.words = words.map((text) => {
-      const start = currentTime
-      const end = start + totalDuration * (text.length / totalLength)
-      currentTime = end
-      return { end, start, text }
+  userScrolling.value = false
+  playerStore.setProgressOptimistic(verse.time)
+  updateNowMs()
+  await player.seekToPosition(Math.round(verse.time))
+  scrollToActive(true)
+}
+const adjustOffset = (deltaMs) => {
+  playerStore.adjustLyricsOffset(deltaMs)
+  updateNowMs()
+}
+const resetOffset = () => {
+  playerStore.setLyricsOffset(0)
+  updateNowMs()
+}
+const searchOnline = async () => {
+  if (!trackId.value) {
+    return
+  }
+  await playerStore.loadLyrics(trackId.value, true)
+  if (playerStore.lyricsSource === 'none') {
+    notificationsStore.add({
+      text: t('lyrics.online-not-found'),
+      timeout: 2500,
+      type: 'warning'
     })
-  })
-  return parsed
+  }
 }
-
-watch(
-  () => playerStore.isPlaying,
-  (isPlaying) => {
-    if (isPlaying) {
-      lastUpdateTime.value = Date.now()
-      startTimer()
-    } else {
-      stopTimer()
-    }
-  }
-)
-
-watch(
-  () => playerStore.item_progress_ms,
-  (progress) => {
-    lastUpdateTime.value = Date.now()
-    if (!playerStore.isPlaying) {
-      time.value = progress
-    }
-  }
-)
-
+watch(activeIndex, () => nextTick(() => scrollToActive(true)))
 watch(
   () => playerStore.lyricsContent,
   () => {
-    lyrics.value = parseLyrics()
+    verseRefs.value = []
+    userScrolling.value = false
+    nextTick(() => scrollToActive(false))
   }
 )
-
+watch(
+  () => [playerStore.serverProgressMs, playerStore.isPlaying],
+  updateNowMs
+)
 onMounted(() => {
-  playerStore.initialise()
-  lastUpdateTime.value = Date.now()
-  lyrics.value = parseLyrics()
-  updateTime()
+  updateNowMs()
+  tickTimer = window.setInterval(updateNowMs, TICK_INTERVAL_MS)
+  nextTick(() => scrollToActive(false))
 })
-
 onBeforeUnmount(() => {
-  stopTimer()
+  window.clearInterval(tickTimer)
+  window.clearTimeout(scrollReleaseTimer)
 })
-
-const isVerseHighlighted = (index) =>
-  index === MIDDLE_POSITION && lyrics.value.synchronised
-
-const isWordHighlighted = (word) =>
-  time.value >= word.start && time.value < word.end
 </script>
-
-<style lang="scss" scoped>
-.overlay {
-  display: flex;
-  flex-direction: column;
-  inset: 0;
-  position: absolute;
-  --mask: linear-gradient(
-    180deg,
-    transparent 0%,
-    black 15%,
-    black 85%,
-    transparent 100%
-  );
-  -webkit-mask: var(--mask);
-  mask: var(--mask);
-}
-.is-synchronised {
-  @extend .overlay;
-  justify-content: center;
-}
-.is-unsynchronised {
-  @extend .overlay;
-  overflow-y: scroll;
-}
-.verse {
-  line-height: 2.5rem;
-  &:first-child {
-    margin-top: calc(50% - 1.25rem);
-  }
-  &:last-child {
-    margin-bottom: calc(50% - 1.25rem);
-  }
-}
-.is-highlighted {
-  color: var(--bulma-success);
-  transition: color 0.2s;
-}
-</style>

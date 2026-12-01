@@ -2,7 +2,8 @@
   <list-item
     v-for="item in items"
     :key="item.itemId"
-    :icon="icon"
+    :icon="isCurrent(item.item) ? 'music-note' : icon"
+    :is-current="isCurrent(item.item)"
     :is-item="item.isItem"
     :is-read="isRead(item.item)"
     :index="item.index"
@@ -10,7 +11,16 @@
     :progress="progress(item.item)"
     @open="open(item.item)"
     @open-details="openDetails(item.item)"
-  />
+  >
+    <template #actions>
+      <a
+        :title="$t('actions.add-next')"
+        @click.prevent.stop="playNext(item.item)"
+      >
+        <mdicon class="icon has-text-grey" name="playlist-plus" size="18" />
+      </a>
+    </template>
+  </list-item>
   <modal-dialog-track
     :item="selectedItem"
     :show="showDetailsModal"
@@ -24,6 +34,7 @@ import ListItem from '@/components/ListItem.vue'
 import ModalDialogTrack from '@/components/ModalDialogTrack.vue'
 import queue from '@/api/queue'
 import { ref } from 'vue'
+import { useQueueStore } from '@/stores/queue'
 
 const props = defineProps({
   expression: { default: '', type: String },
@@ -36,23 +47,36 @@ const props = defineProps({
 
 defineEmits(['play-count-changed'])
 
+const queueStore = useQueueStore()
 const selectedItem = ref({})
 const showDetailsModal = ref(false)
+
+const isCurrent = (item) => {
+  const cur = queueStore.current
+  if (!cur?.id || !item) {
+    return false
+  }
+  return (
+    (item.uri && cur.uri === item.uri) ||
+    (item.id && cur.track_id === item.id)
+  )
+}
 
 const isRead = (item) => item.media_kind === 'podcast' && item.play_count > 0
 
 const open = (item) => {
-  if (props.uris) {
-    queue.playUri(props.uris, false, props.items.items.indexOf(item))
-  } else if (props.expression) {
-    queue.playExpression(
-      props.expression,
-      false,
-      props.items.items.indexOf(item)
-    )
-  } else {
-    queue.playUri(item.uri, false)
-  }
+  const listItems = props.items?.items || []
+  const position = Math.max(0, listItems.indexOf(item))
+  queue.playTrackSmart(item, {
+    expression: props.expression,
+    items: listItems,
+    position,
+    uris: props.uris
+  })
+}
+
+const playNext = (item) => {
+  queue.playNext(item)
 }
 
 const openDetails = (item) => {

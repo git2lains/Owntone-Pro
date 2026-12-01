@@ -3,6 +3,19 @@ import i18n from '@intlify/unplugin-vue-i18n/vite'
 import path from 'path'
 import vue from '@vitejs/plugin-vue'
 
+const cacheBustPlugin = () => {
+  const version = Date.now().toString(36)
+  return {
+    name: 'cache-bust-assets',
+    transformIndexHtml(html) {
+      return html.replace(
+        /(?<asset>\.\/assets\/index\.(?:js|css))/gu,
+        `$<asset>?v=${version}`
+      )
+    }
+  }
+}
+
 /*
  * In development mode, use the VITE_OWNTONE_URL environment variable to set
  * the remote OwnTone server URL. For example:
@@ -12,6 +25,7 @@ import vue from '@vitejs/plugin-vue'
 const target = process.env.VITE_OWNTONE_URL ?? 'http://localhost:3689'
 
 export default defineConfig({
+  base: './',
   build: {
     outDir: '../htdocs',
     rollupOptions: {
@@ -33,7 +47,8 @@ export default defineConfig({
     vue(),
     i18n({
       include: path.resolve(import.meta.dirname, './src/i18n/**.json')
-    })
+    }),
+    cacheBustPlugin()
   ],
   resolve: { alias: { '@': '/src' } },
   server: {

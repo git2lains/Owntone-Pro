@@ -11,10 +11,19 @@
   <div
     v-else
     class="media is-align-items-center mb-0"
-    :class="{ 'is-clickable': isPlayable, 'is-not-allowed': !isPlayable }"
+    :class="{
+      'is-clickable': isPlayable,
+      'is-current-track': isCurrent,
+      'is-not-allowed': !isPlayable
+    }"
     @click="open"
   >
-    <mdicon v-if="icon" class="media-left icon" :name="icon" />
+    <mdicon
+      v-if="icon"
+      class="media-left icon"
+      :class="{ 'has-text-success': isCurrent }"
+      :name="icon"
+    />
     <control-image
       v-if="image"
       :url="image.url"
@@ -26,11 +35,12 @@
         v-for="(line, position) in lines"
         :key="position"
         :class="{
-          'is-size-6': position === 0,
-          'is-size-7': position !== 0,
+          'has-text-grey': !isCurrent && (position !== 0 || isRead) && isPlayable,
+          'has-text-grey-light': !isPlayable,
+          'has-text-success': isCurrent && position === 0,
           'has-text-weight-bold': position !== 2,
-          'has-text-grey': (position !== 0 || isRead) && isPlayable,
-          'has-text-grey-light': !isPlayable
+          'is-size-6': position === 0,
+          'is-size-7': position !== 0
         }"
         v-text="line"
       />
@@ -41,7 +51,8 @@
     <div v-if="progress" class="media-right">
       <control-progress :value="progress" />
     </div>
-    <div class="media-right">
+    <div class="media-right is-flex is-align-items-center actions-group">
+      <slot name="actions" />
       <a @click.prevent.stop="openDetails">
         <mdicon class="icon has-text-grey" name="dots-vertical" size="16" />
       </a>
@@ -57,6 +68,7 @@ defineProps({
   icon: { default: null, type: String },
   image: { default: null, type: Object },
   index: { default: null, type: [String, Number] },
+  isCurrent: { default: false, type: Boolean },
   isItem: { default: true, type: Boolean },
   isPlayable: { default: true, type: Boolean },
   isRead: { default: false, type: Boolean },
@@ -73,5 +85,12 @@ const openDetails = () => emit('openDetails')
 <style scoped>
 .is-not-allowed {
   cursor: not-allowed;
+}
+.is-current-track {
+  background: rgba(49, 194, 124, 0.08);
+  border-radius: 0.4rem;
+}
+.actions-group {
+  gap: 0.5rem;
 }
 </style>

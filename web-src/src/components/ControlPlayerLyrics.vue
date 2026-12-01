@@ -20,6 +20,6 @@ const icon = computed(
 )
 
 const toggle = () => {
-  playerStore.showLyrics = !playerStore.showLyrics
+  playerStore.toggleShowLyrics()
 }
 </script>

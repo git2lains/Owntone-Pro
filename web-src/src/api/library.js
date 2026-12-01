@@ -126,6 +126,9 @@ export default {
       params: { expression: 'scan_kind is rss' }
     })
   },
+  saveTrackLyrics(id, lyrics) {
+    return api.post(`${BASE_URL}/tracks/${id}/lyrics`, { lyrics })
+  },
   search(params) {
     return api.get(SEARCH_URL, { params })
   },
@@ -134,6 +137,13 @@ export default {
   },
   track(id) {
     return api.get(`${BASE_URL}/tracks/${id}`)
+  },
+  trackLyrics(id, online = false) {
+    const params = {}
+    if (online) {
+      params.online = '1'
+    }
+    return api.get(`${BASE_URL}/tracks/${id}/lyrics`, { params })
   },
   trackPlaylists(id) {
     return api.get(`${BASE_URL}/tracks/${id}/playlists`)

@@ -284,6 +284,8 @@ static const struct metadata_map md_map_vorbis[] =
     { "discnumber",   1, mfi_offsetof(disc),              NULL },
     { "disctotal",    1, mfi_offsetof(total_discs),       NULL },
     { "totaldiscs",   1, mfi_offsetof(total_discs),       NULL },
+    { "unsyncedlyrics", 0, mfi_offsetof(lyrics),          NULL },
+    { "syncedlyrics",   0, mfi_offsetof(lyrics),          NULL },
 
     { NULL,           0, 0,                               NULL }
   };

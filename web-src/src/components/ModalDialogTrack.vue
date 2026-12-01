@@ -12,6 +12,7 @@ import ModalDialogPlayable from '@/components/ModalDialogPlayable.vue'
 import { computed } from 'vue'
 import formatters from '@/lib/Formatters'
 import library from '@/api/library'
+import queue from '@/api/queue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -28,6 +29,11 @@ const emit = defineEmits(['close', 'play-count-changed'])
 
 const router = useRouter()
 
+const insertPlay = () => {
+  emit('close')
+  queue.playTrackSmart(props.item)
+}
+
 const markAsNew = async () => {
   await library.updateTrack(props.item.id, { play_count: 'reset' })
   emit('play-count-changed')
@@ -41,12 +47,15 @@ const markAsPlayed = async () => {
 }
 
 const buttons = computed(() => {
+  const list = [{ handler: insertPlay, icon: 'play', key: 'actions.insert-play' }]
   if (props.item.media_kind !== 'podcast') {
-    return []
+    return list
   } else if (props.item.play_count > 0) {
-    return [{ handler: markAsNew, key: 'actions.mark-as-new' }]
+    list.push({ handler: markAsNew, key: 'actions.mark-as-new' })
+    return list
   }
-  return [{ handler: markAsPlayed, key: 'actions.mark-as-played' }]
+  list.push({ handler: markAsPlayed, key: 'actions.mark-as-played' })
+  return list
 })
 
 const openAlbum = () => {

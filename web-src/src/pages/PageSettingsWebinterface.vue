@@ -2,6 +2,33 @@
   <tabs-settings />
   <content-with-heading>
     <template #heading>
+      <pane-title :content="{ title: $t('settings.playback.title') }" />
+    </template>
+    <template #content>
+      <div class="field">
+        <label class="label is-small" v-text="$t('settings.playback.click-mode')" />
+        <control-dropdown
+          v-model:value="clickPlayMode"
+          :options="clickPlayModeOptions"
+        />
+        <p class="help" v-text="$t('settings.playback.click-mode-help')" />
+      </div>
+      <div class="field mt-4">
+        <label class="checkbox is-size-6">
+          <input v-model="miniBarLyrics" type="checkbox" class="mr-2" />
+          <span v-text="$t('settings.playback.mini-bar-lyrics')" />
+        </label>
+      </div>
+      <div class="field">
+        <label class="checkbox is-size-6">
+          <input v-model="autoOnlineLyrics" type="checkbox" class="mr-2" />
+          <span v-text="$t('settings.playback.auto-online-lyrics')" />
+        </label>
+      </div>
+    </template>
+  </content-with-heading>
+  <content-with-heading>
+    <template #heading>
       <pane-title :content="{ title: $t('settings.webinterface.language') }" />
     </template>
     <template #content>
@@ -99,16 +126,36 @@ import ControlSettingTextField from '@/components/ControlSettingTextField.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
 import TabsSettings from '@/components/TabsSettings.vue'
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settings'
+import { useUIStore } from '@/stores/ui'
 
 const settingsStore = useSettingsStore()
+const uiStore = useUIStore()
+const { t } = useI18n()
 
 const appearance = computed({
   get: () => settingsStore.currentAppearance(),
   set: (value) => settingsStore.setAppearance(value)
 })
+const autoOnlineLyrics = computed({
+  get: () => uiStore.autoOnlineLyrics,
+  set: (value) => uiStore.setAutoOnlineLyrics(value)
+})
+const clickPlayMode = computed({
+  get: () => uiStore.clickPlayMode,
+  set: (value) => uiStore.setClickPlayMode(value)
+})
+const clickPlayModeOptions = computed(() => [
+  { id: 'insert', name: t('settings.playback.click-mode-insert') },
+  { id: 'replace', name: t('settings.playback.click-mode-replace') }
+])
 const locale = computed({
   get: () => settingsStore.currentLocale(),
   set: (value) => settingsStore.setLocale(value)
+})
+const miniBarLyrics = computed({
+  get: () => uiStore.miniBarLyrics,
+  set: (value) => uiStore.setMiniBarLyrics(value)
 })
 </script>

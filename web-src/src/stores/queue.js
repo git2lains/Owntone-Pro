@@ -6,20 +6,27 @@ import { usePlayerStore } from '@/stores/player'
 export const useQueueStore = defineStore('QueueStore', {
   actions: {
     async initialise() {
-      this.$state = await queue.state()
+      const data = await queue.state()
+      this.$patch(data)
+      const playerStore = usePlayerStore()
+      const trackId = this.current.track_id || 0
+      if (trackId && trackId !== playerStore.lyricsTrackId) {
+        playerStore.loadLyrics(trackId, false)
+      } else if (!trackId && playerStore.lyricsTrackId) {
+        playerStore.resetLyricsState()
+      }
     }
   },
   getters: {
     current(state) {
       const playerStore = usePlayerStore()
-      playerStore.initialise()
       return state.items.find((item) => item.id === playerStore.item_id) ?? {}
     },
     isEmpty(state) {
       return state.count === 0
     },
-    isPauseAllowed(state) {
-      return state.current && state.current.data_kind !== 'pipe'
+    isPauseAllowed() {
+      return this.current && this.current.data_kind !== 'pipe'
     },
     isSavingAllowed() {
       const configuration = useConfigurationStore()

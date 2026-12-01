@@ -6,6 +6,14 @@
     <template #actions>
       <control-button
         :button="{
+          disabled: queueStore.isEmpty || currentPosition < 0,
+          handler: scrollToCurrent,
+          icon: 'crosshairs-gps',
+          key: 'actions.locate-current'
+        }"
+      />
+      <control-button
+        :button="{
           handler: uiStore.toggleHideReadItems,
           icon: 'eye-off-outline',
           key: 'actions.hide-previous'
@@ -50,6 +58,11 @@
       <div
         v-for="(element, index) in items"
         :key="element.id"
+        :ref="
+          (el) => {
+            if (element.id === playerStore.item_id) currentRowEl = el
+          }
+        "
         :data-drag-index="index"
         :draggable="editing"
         :class="{
@@ -135,7 +148,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import ContentWithHeading from '@/templates/ContentWithHeading.vue'
 import ControlButton from '@/components/ControlButton.vue'
 import ListItemQueueItem from '@/components/ListItemQueueItem.vue'
@@ -155,6 +168,7 @@ const queueStore = useQueueStore()
 const uiStore = useUIStore()
 const { t } = useI18n()
 
+const currentRowEl = ref(null)
 const editing = ref(false)
 const selectedItem = ref({})
 const showAddStreamDialog = ref(false)
@@ -210,9 +224,23 @@ const remove = (item) => {
   queue.remove(item.id)
 }
 
+const scrollToCurrent = () => {
+  if (currentRowEl.value) {
+    currentRowEl.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+
 const toggleEdit = () => {
   editing.value = !editing.value
 }
+
+onMounted(() => {
+  nextTick(() => {
+    if (currentRowEl.value) {
+      currentRowEl.value.scrollIntoView({ behavior: 'auto', block: 'center' })
+    }
+  })
+})
 </script>
 
 <style lang="scss" scoped>

@@ -1,0 +1,6 @@
+.git
+.github
+.dev
+web-src/node_modules
+*.bak*
+*.log

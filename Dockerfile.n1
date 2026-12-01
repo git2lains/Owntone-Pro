@@ -1,0 +1,64 @@
+ARG BASE_IMAGE=docker.io/owntone/owntone:latest
+
+FROM ${BASE_IMAGE} AS builder
+
+RUN apk add --no-cache \
+    alsa-lib-dev \
+    autoconf \
+    automake \
+    avahi-dev \
+    bison \
+    build-base \
+    confuse-dev \
+    curl-dev \
+    ffmpeg-dev \
+    flex \
+    gawk \
+    gettext-dev \
+    gnutls-dev \
+    gperf \
+    json-c-dev \
+    libevent-dev \
+    libgcrypt-dev \
+    libgpg-error-dev \
+    libplist-dev \
+    libsodium-dev \
+    libtool \
+    libunistring-dev \
+    libwebsockets-dev \
+    libxml2-dev \
+    pkgconf \
+    protobuf-c-dev \
+    sqlite-dev \
+    util-linux-dev \
+    zlib-dev
+
+WORKDIR /src
+COPY . .
+
+RUN find . -type f \( -name '*.sh' -o -name '*.ac' -o -name '*.am' -o -name '*.in' -o -name '*.m4' -o -name '*.c' -o -name '*.h' -o -name '*.l' -o -name '*.y' -o -name '*.gperf' \) -exec sed -i 's/\r$//' {} + && \
+    ACLOCAL_PATH=/usr/share/gettext/m4 autoreconf -fi && \
+    ./configure \
+      --prefix=/usr \
+      --sysconfdir=/etc/owntone \
+      --localstatedir=/var \
+      --libdir=/usr/lib \
+      --disable-install_systemd \
+      --disable-install_conf_file \
+      --disable-install_user \
+      --enable-chromecast \
+      --enable-mpd \
+      --enable-lastfm \
+      --enable-spotify \
+      --enable-webinterface \
+      --with-alsa \
+      --with-avahi \
+      --with-libwebsockets && \
+    make -j$(nproc) && \
+    make DESTDIR=/tmp/install install
+
+FROM ${BASE_IMAGE}
+
+COPY --from=builder /tmp/install/usr/sbin/owntone /usr/sbin/owntone
+COPY --from=builder /tmp/install/usr/lib/owntone/ /usr/lib/owntone/
+COPY --from=builder /tmp/install/usr/share/owntone/htdocs/ /usr/share/owntone/htdocs/
