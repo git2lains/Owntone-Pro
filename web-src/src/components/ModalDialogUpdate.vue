@@ -7,23 +7,7 @@
   >
     <template #content>
       <div v-if="!libraryStore.updating">
-        <div v-if="servicesStore.isSpotifyActive" class="field">
-          <label class="label" v-text="$t('dialog.update.info')" />
-          <div class="control">
-            <div class="select is-small">
-              <select v-model="libraryStore.update_dialog_scan_kind">
-                <option value="" v-text="$t('dialog.update.all')" />
-                <option value="files" v-text="$t('dialog.update.local')" />
-                <option
-                  v-if="servicesStore.isSpotifyActive"
-                  value="spotify"
-                  v-text="$t('dialog.update.spotify')"
-                />
-                <option value="rss" v-text="$t('dialog.update.feeds')" />
-              </select>
-            </div>
-          </div>
-        </div>
+        <p class="is-size-7 has-text-grey mb-3" v-text="$t('dialog.update.info')" />
         <control-switch v-model="rescanMetadata">
           <template #label>
             <span v-text="$t('dialog.update.rescan-metadata')" />
@@ -43,27 +27,23 @@ import ControlSwitch from '@/components/ControlSwitch.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import library from '@/api/library'
 import { useLibraryStore } from '@/stores/library'
-import { useServicesStore } from '@/stores/services'
 
 defineProps({ show: Boolean })
 
 const emit = defineEmits(['close'])
 
 const libraryStore = useLibraryStore()
-const servicesStore = useServicesStore()
-
 const rescanMetadata = ref(false)
 
 const analyse = () => {
   if (rescanMetadata.value) {
-    library.rescan(libraryStore.update_dialog_scan_kind)
+    library.rescan('files')
   } else {
-    library.update(libraryStore.update_dialog_scan_kind)
+    library.update('files')
   }
 }
 
 const cancel = () => {
-  libraryStore.update_dialog_scan_kind = ''
   emit('close')
 }
 

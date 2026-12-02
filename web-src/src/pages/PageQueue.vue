@@ -22,9 +22,10 @@
       />
       <control-button
         :button="{
-          handler: openAddStreamDialog,
-          icon: 'web',
-          key: 'actions.add-stream'
+          disabled: queueStore.isEmpty,
+          handler: openSaveSonglist,
+          icon: 'playlist-music',
+          key: 'songlists.save-queue'
         }"
       />
       <control-button
@@ -42,15 +43,6 @@
           handler: clearQueue,
           icon: 'trash-can-outline',
           key: 'actions.clear'
-        }"
-      />
-      <control-button
-        v-if="queueStore.isSavingAllowed"
-        :button="{
-          disabled: queueStore.isEmpty,
-          handler: openSaveDialog,
-          icon: 'download',
-          key: 'actions.save'
         }"
       />
     </template>
@@ -136,15 +128,6 @@
     :item="selectedItem"
     @close="showDetailsModal = false"
   />
-  <modal-dialog-add-stream
-    :show="showAddStreamDialog"
-    @close="showAddStreamDialog = false"
-  />
-  <modal-dialog-playlist-save
-    v-if="queueStore.isSavingAllowed"
-    :show="showSaveModal"
-    @close="showSaveModal = false"
-  />
 </template>
 
 <script setup>
@@ -152,8 +135,6 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import ContentWithHeading from '@/templates/ContentWithHeading.vue'
 import ControlButton from '@/components/ControlButton.vue'
 import ListItemQueueItem from '@/components/ListItemQueueItem.vue'
-import ModalDialogAddStream from '@/components/ModalDialogAddStream.vue'
-import ModalDialogPlaylistSave from '@/components/ModalDialogPlaylistSave.vue'
 import ModalDialogQueueItem from '@/components/ModalDialogQueueItem.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
 import queue from '@/api/queue'
@@ -161,22 +142,21 @@ import { useDraggableList } from '@/lib/DraggableList'
 import { useI18n } from 'vue-i18n'
 import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
+import { useSonglistsStore } from '@/stores/songlists'
 import { useUIStore } from '@/stores/ui'
 
 const playerStore = usePlayerStore()
 const queueStore = useQueueStore()
+const songlistsStore = useSonglistsStore()
 const uiStore = useUIStore()
 const { t } = useI18n()
 
 const currentRowEl = ref(null)
 const editing = ref(false)
 const selectedItem = ref({})
-const showAddStreamDialog = ref(false)
 const showDetailsModal = ref(false)
-const showSaveModal = ref(false)
 
 const currentPosition = computed(() => queueStore.current?.position ?? -1)
-
 const items = computed(() => queueStore.items)
 
 const moveItem = (item) => {
@@ -186,12 +166,12 @@ const moveItem = (item) => {
 const {
   isDragged,
   isDraggedOver,
-  onDragStart,
   onDragOver,
+  onDragStart,
   onDrop,
-  onTouchStart,
+  onTouchEnd,
   onTouchMove,
-  onTouchEnd
+  onTouchStart
 } = useDraggableList(moveItem)
 
 const heading = computed(() => ({
@@ -205,18 +185,17 @@ const clearQueue = () => {
 
 const isRemovable = (item) => item.id !== playerStore.item_id && editing.value
 
-const openAddStreamDialog = () => {
-  showAddStreamDialog.value = true
-}
-
 const openDetails = (item) => {
   selectedItem.value = item
   showDetailsModal.value = true
 }
 
-const openSaveDialog = () => {
+const openSaveSonglist = () => {
   if (!queueStore.isEmpty) {
-    showSaveModal.value = true
+    songlistsStore.openAddModal({
+      fromQueue: true,
+      title: `${t('page.queue.title')} (${queueStore.count})`
+    })
   }
 }
 

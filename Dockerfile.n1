@@ -3,7 +3,6 @@ ARG BASE_IMAGE=docker.io/owntone/owntone:latest
 FROM ${BASE_IMAGE} AS builder
 
 RUN apk add --no-cache \
-    alsa-lib-dev \
     autoconf \
     automake \
     avahi-dev \
@@ -15,7 +14,6 @@ RUN apk add --no-cache \
     flex \
     gawk \
     gettext-dev \
-    gnutls-dev \
     gperf \
     json-c-dev \
     libevent-dev \
@@ -28,7 +26,6 @@ RUN apk add --no-cache \
     libwebsockets-dev \
     libxml2-dev \
     pkgconf \
-    protobuf-c-dev \
     sqlite-dev \
     util-linux-dev \
     zlib-dev
@@ -38,6 +35,8 @@ COPY . .
 
 RUN find . -type f \( -name '*.sh' -o -name '*.ac' -o -name '*.am' -o -name '*.in' -o -name '*.m4' -o -name '*.c' -o -name '*.h' -o -name '*.l' -o -name '*.y' -o -name '*.gperf' \) -exec sed -i 's/\r$//' {} + && \
     ACLOCAL_PATH=/usr/share/gettext/m4 autoreconf -fi && \
+    CFLAGS="-O2 -ffunction-sections -fdata-sections" \
+    LDFLAGS="-Wl,--gc-sections -s" \
     ./configure \
       --prefix=/usr \
       --sysconfdir=/etc/owntone \
@@ -46,12 +45,14 @@ RUN find . -type f \( -name '*.sh' -o -name '*.ac' -o -name '*.am' -o -name '*.i
       --disable-install_systemd \
       --disable-install_conf_file \
       --disable-install_user \
-      --enable-chromecast \
-      --enable-mpd \
-      --enable-lastfm \
-      --enable-spotify \
+      --disable-chromecast \
+      --disable-mpd \
+      --disable-lastfm \
+      --disable-spotify \
       --enable-webinterface \
-      --with-alsa \
+      --without-alsa \
+      --without-pulseaudio \
+      --without-pipewire \
       --with-avahi \
       --with-libwebsockets && \
     make -j$(nproc) && \

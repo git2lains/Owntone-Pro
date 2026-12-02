@@ -5,6 +5,14 @@
     </template>
     <template #actions>
       <control-button
+        v-if="current !== '/'"
+        :button="{
+          handler: addFolderToSonglist,
+          icon: 'playlist-plus',
+          key: 'songlists.add-folder'
+        }"
+      />
+      <control-button
         :button="{ handler: openDetails, icon: 'dots-horizontal' }"
       />
       <control-button
@@ -27,7 +35,6 @@
     </template>
     <template #content>
       <list-directories :items="directories" />
-      <list-playlists :items="playlists" />
       <list-tracks
         :items="tracks"
         :uris="trackUris"
@@ -48,7 +55,6 @@ import ContentWithHeading from '@/templates/ContentWithHeading.vue'
 import ControlButton from '@/components/ControlButton.vue'
 import { GroupedList } from '@/lib/GroupedList'
 import ListDirectories from '@/components/ListDirectories.vue'
-import ListPlaylists from '@/components/ListPlaylists.vue'
 import ListTracks from '@/components/ListTracks.vue'
 import ModalDialogPlayable from '@/components/ModalDialogPlayable.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
@@ -57,15 +63,16 @@ import queue from '@/api/queue'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { useSonglistsStore } from '@/stores/songlists'
 import { useUIStore } from '@/stores/ui'
 
 const configurationStore = useConfigurationStore()
+const songlistsStore = useSonglistsStore()
 const uiStore = useUIStore()
 const route = useRoute()
 const { t } = useI18n()
 
 const directories = ref([])
-const playlists = ref(new GroupedList())
 const showDetailsModal = ref(false)
 const tracks = ref(new GroupedList())
 
@@ -95,10 +102,16 @@ const playable = computed(() => ({
   name: current.value,
   properties: [
     { key: 'property.folders', value: directories.value.length },
-    { key: 'property.playlists', value: playlists.value.total },
     { key: 'property.tracks', value: tracks.value.total }
   ]
 }))
+
+const addFolderToSonglist = () => {
+  songlistsStore.openAddModal({
+    directory: current.value,
+    title: name.value
+  })
+}
 
 const openDetails = () => {
   showDetailsModal.value = true
@@ -121,11 +134,9 @@ const fetchData = async ({ directory }) => {
   if (directory) {
     const data = await library.files(directory)
     directories.value = data.directories.map((item) => transform(item.path))
-    playlists.value = new GroupedList(data.playlists)
     tracks.value = new GroupedList(data.tracks)
   } else {
     directories.value = configurationStore.directories.map(transform)
-    playlists.value = new GroupedList()
     tracks.value = new GroupedList()
   }
 }

@@ -59,6 +59,7 @@
 #include "artwork.h"
 #include "commands.h"
 #include "library.h"
+#include "songlists_helper.h"
 
 #ifdef LASTFM
 # include "lastfm.h"
@@ -100,13 +101,6 @@ enum file_type {
   FILE_CTRL_FULLSCAN,
 };
 
-struct deferred_pl {
-  char *path;
-  time_t mtime;
-  struct deferred_pl *next;
-  int directory_id;
-};
-
 struct stacked_dir {
   char *path;
   int parent_id;
@@ -116,7 +110,6 @@ struct stacked_dir {
 static int inofd;
 static struct event *inoev;
 static struct event *mntev;
-static struct deferred_pl *playlists;
 static struct stacked_dir *dirstack;
 
 /* From library.c */
@@ -481,18 +474,6 @@ playlist_add(const char *path)
 
 /* --------------------------- Processing procedures ---------------------- */
 
-static void
-process_playlist(char *file, time_t mtime, int dir_id)
-{
-  enum file_type ft;
-
-  ft = file_type_get(file);
-  if (ft == FILE_PLAYLIST)
-    scan_playlist(file, mtime, dir_id);
-  else if (ft == FILE_ITUNES)
-    scan_itunes_itml(file, mtime, dir_id);
-}
-
 /* If we found a control file we want to kickoff some action */
 static void
 kickoff(void (*kickoff_func)(char **arg), const char *file, int lines)
@@ -510,59 +491,6 @@ kickoff(void (*kickoff_func)(char **arg), const char *file, int lines)
     free(file_content[i]);
 
   free(file_content);
-}
-
-/* Thread: scan */
-static void
-defer_playlist(char *path, time_t mtime, int dir_id)
-{
-  struct deferred_pl *pl;
-
-  pl = (struct deferred_pl *)malloc(sizeof(struct deferred_pl));
-  if (!pl)
-    {
-      DPRINTF(E_WARN, L_SCAN, "Out of memory for deferred playlist\n");
-
-      return;
-    }
-
-  memset(pl, 0, sizeof(struct deferred_pl));
-
-  pl->path = strdup(path);
-  if (!pl->path)
-    {
-      DPRINTF(E_WARN, L_SCAN, "Out of memory for deferred playlist\n");
-
-      free(pl);
-      return;
-    }
-
-  pl->mtime = mtime;
-  pl->directory_id = dir_id;
-  pl->next = playlists;
-  playlists = pl;
-
-  DPRINTF(E_INFO, L_SCAN, "Deferred playlist %s\n", path);
-}
-
-/* Thread: scan (bulk only) */
-static void
-process_deferred_playlists(void)
-{
-  struct deferred_pl *pl;
-
-  while ((pl = playlists))
-    {
-      playlists = pl->next;
-
-      process_playlist(pl->path, pl->mtime, pl->directory_id);
-
-      free(pl->path);
-      free(pl);
-
-      if (library_is_exiting())
-	return;
-    }
 }
 
 static void
@@ -615,11 +543,6 @@ process_regular_file(const char *file, struct stat *sb, int type, int flags, int
       mfi.data_kind = DATA_KIND_FILE;
       mfi.file_size = sb->st_size;
 
-      if (type & F_SCAN_TYPE_AUDIOBOOK)
-	mfi.media_kind = MEDIA_KIND_AUDIOBOOK;
-      else if (type & F_SCAN_TYPE_PODCAST)
-	mfi.media_kind = MEDIA_KIND_PODCAST;
-
       if (type & F_SCAN_TYPE_COMPILATION)
 	{
 	  mfi.compilation = 1;
@@ -632,6 +555,9 @@ process_regular_file(const char *file, struct stat *sb, int type, int flags, int
 	  free_mfi(&mfi, 1);
 	  return;
 	}
+
+      /* Streamlined mode: treat all local audio files uniformly as music */
+      mfi.media_kind = MEDIA_KIND_MUSIC;
     }
 
   library_media_save(&mfi);
@@ -664,15 +590,8 @@ process_file(char *file, struct stat *sb, enum file_type file_type, int scan_typ
 
       case FILE_PLAYLIST:
       case FILE_ITUNES:
-	if (flags & F_SCAN_BULK)
-	  defer_playlist(file, sb->st_mtime, dir_id);
-	else
-	  process_playlist(file, sb->st_mtime, dir_id);
-	break;
-
       case FILE_SMARTPL:
-	DPRINTF(E_DBG, L_SCAN, "Smart playlist file: %s\n", file);
-	scan_smartpl(file, sb->st_mtime, dir_id);
+	DPRINTF(E_DBG, L_SCAN, "Skipping playlist/itunes/smartpl file in streamlined mode: %s\n", file);
 	break;
 
       case FILE_ARTWORK:
@@ -1028,7 +947,6 @@ bulk_scan(int flags)
 
   start = time(NULL);
 
-  playlists = NULL;
   dirstack = NULL;
 
   lib = cfg_getsec(cfg, "library");
@@ -1072,9 +990,6 @@ bulk_scan(int flags)
       if (library_is_exiting())
 	return;
     }
-
-  if (!(flags & F_SCAN_FAST) && playlists)
-    process_deferred_playlists();
 
   if (library_is_exiting())
     return;
@@ -1842,6 +1757,10 @@ queue_item_file_add(const char *sub_uri, int position, char reshuffle, uint32_t 
 
       query_params.type = Q_PLITEMS;
       query_params.id = id;
+    }
+  else if (strncmp(sub_uri, "songlist:", strlen("songlist:")) == 0)
+    {
+      return songlists_queue_add(sub_uri + strlen("songlist:"), position, reshuffle, item_id, count, new_item_id);
     }
   else
     {

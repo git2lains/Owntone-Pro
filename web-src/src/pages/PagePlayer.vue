@@ -22,11 +22,6 @@
             <p class="title is-5 mb-1" v-text="track.title" />
             <p class="subtitle is-6 mb-1" v-text="track.artist" />
             <p
-              v-if="composer"
-              class="is-size-7 has-text-grey has-text-weight-semibold mb-1"
-              v-text="composer"
-            />
-            <p
               v-if="track.album"
               class="is-size-7 has-text-grey mb-2"
               v-text="track.album"
@@ -67,7 +62,7 @@
             </div>
           </div>
 
-          <div class="mt-2 is-flex is-justify-content-center">
+          <div class="mt-2 is-flex is-justify-content-center" style="gap: 0.5rem">
             <button
               class="button is-small is-rounded"
               :class="{ 'is-success is-light': playerStore.showLyrics }"
@@ -83,6 +78,14 @@
                 size="16"
               />
               <span v-text="$t('player.button.toggle-lyrics')" />
+            </button>
+            <button
+              v-if="track.track_id"
+              class="button is-small is-rounded"
+              @click="addCurrentToSonglist"
+            >
+              <mdicon class="icon" name="playlist-plus" size="16" />
+              <span v-text="$t('songlists.add-to-button')" />
             </button>
           </div>
         </div>
@@ -132,6 +135,7 @@ import { useOutputsStore } from '@/stores/outputs'
 import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
 import { useSettingsStore } from '@/stores/settings'
+import { useSonglistsStore } from '@/stores/songlists'
 
 const INTERVAL = 1000
 const TICK_MS = 250
@@ -140,6 +144,7 @@ const outputsStore = useOutputsStore()
 const playerStore = usePlayerStore()
 const queueStore = useQueueStore()
 const settingsStore = useSettingsStore()
+const songlistsStore = useSonglistsStore()
 const { t } = useI18n()
 
 const intervalId = ref(0)
@@ -174,25 +179,6 @@ const activeOutputBadge = computed(() => {
   return selected
     .map((o) => `${o.name} (${String(o.format || o.type).toUpperCase()})`)
     .join(' + ')
-})
-
-const composer = computed(() => {
-  if (settingsStore.showComposerNowPlaying) {
-    const genres = settingsStore.showComposerForGenre
-    if (
-      !genres ||
-      (track.value.genre &&
-        genres
-          .toLowerCase()
-          .split(',')
-          .findIndex(
-            (elem) => track.value.genre.toLowerCase().indexOf(elem.trim()) >= 0
-          ) >= 0)
-    ) {
-      return track.value.composer
-    }
-  }
-  return null
 })
 
 const liveProgressMs = computed(() => {
@@ -233,6 +219,15 @@ const trackTotalTime = computed(() =>
     named: { time: formatters.toTimecode(track.value.length_ms) }
   })
 )
+
+const addCurrentToSonglist = () => {
+  if (track.value.track_id) {
+    songlistsStore.openAddModal({
+      title: track.value.title,
+      trackIds: [track.value.track_id]
+    })
+  }
+}
 
 const startDragging = () => {
   draggedSec.value = Math.floor(liveProgressMs.value / INTERVAL)

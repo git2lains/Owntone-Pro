@@ -5,7 +5,7 @@
     :icon="isCurrent(item.item) ? 'music-note' : icon"
     :is-current="isCurrent(item.item)"
     :is-item="item.isItem"
-    :is-read="isRead(item.item)"
+    :is-read="false"
     :index="item.index"
     :lines="[item.item.title, item.item.artist, item.item.album]"
     :progress="progress(item.item)"
@@ -13,6 +13,13 @@
     @open-details="openDetails(item.item)"
   >
     <template #actions>
+      <a
+        :title="$t('songlists.add-to-button')"
+        class="mr-2"
+        @click.prevent.stop="addToSonglist(item.item)"
+      >
+        <mdicon class="icon has-text-grey" name="plus" size="18" />
+      </a>
       <a
         :title="$t('actions.add-next')"
         @click.prevent.stop="playNext(item.item)"
@@ -35,6 +42,7 @@ import ModalDialogTrack from '@/components/ModalDialogTrack.vue'
 import queue from '@/api/queue'
 import { ref } from 'vue'
 import { useQueueStore } from '@/stores/queue'
+import { useSonglistsStore } from '@/stores/songlists'
 
 const props = defineProps({
   expression: { default: '', type: String },
@@ -48,8 +56,16 @@ const props = defineProps({
 defineEmits(['play-count-changed'])
 
 const queueStore = useQueueStore()
+const songlistsStore = useSonglistsStore()
 const selectedItem = ref({})
 const showDetailsModal = ref(false)
+
+const addToSonglist = (item) => {
+  songlistsStore.openAddModal({
+    title: item.title,
+    trackIds: [item.id]
+  })
+}
 
 const isCurrent = (item) => {
   const cur = queueStore.current
@@ -61,8 +77,6 @@ const isCurrent = (item) => {
     (item.id && cur.track_id === item.id)
   )
 }
-
-const isRead = (item) => item.media_kind === 'podcast' && item.play_count > 0
 
 const open = (item) => {
   const listItems = props.items?.items || []

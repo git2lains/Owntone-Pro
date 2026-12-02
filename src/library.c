@@ -84,14 +84,12 @@ extern struct library_source filescanner;
 #ifdef SPOTIFY
 extern struct library_source spotifyscanner;
 #endif
-extern struct library_source rssscanner;
 
 static struct library_source *sources[] = {
     &filescanner,
 #ifdef SPOTIFY
     &spotifyscanner,
 #endif
-    &rssscanner,
     NULL
 };
 

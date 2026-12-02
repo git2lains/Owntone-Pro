@@ -49,33 +49,6 @@
           })
         "
       />
-      <i18n-t
-        tag="div"
-        class="is-size-7"
-        keypath="page.about.built-with"
-        scope="global"
-      >
-        <template #bulma>
-          <a href="https://bulma.io">Bulma</a>
-        </template>
-        <template #mdi>
-          <a href="https://pictogrammers.com/library/mdi/">
-            Material Design Icons
-          </a>
-        </template>
-        <template #vuejs>
-          <a href="https://vuejs.org/">Vue.js</a>
-        </template>
-        <template #axios>
-          <a href="https://github.com/axios/axios">axios</a>
-        </template>
-        <template #others>
-          <a
-            href="https://github.com/owntone/owntone-server/network/dependencies"
-            v-text="$t('page.about.more')"
-          />
-        </template>
-      </i18n-t>
     </template>
   </content-with-heading>
 </template>
@@ -98,8 +71,6 @@ const uiStore = useUIStore()
 
 const properties = computed(() => [
   { key: 'property.name', value: configurationStore.library_name },
-  { key: 'property.artists', value: n(libraryStore.artists) },
-  { key: 'property.albums', value: n(libraryStore.albums) },
   { key: 'property.tracks', value: n(libraryStore.songs) },
   {
     key: 'property.playtime',

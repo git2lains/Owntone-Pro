@@ -26,12 +26,7 @@
 
       <template v-if="isPlayerPage">
         <control-player-previous class="navbar-item ml-auto" />
-        <control-player-back class="navbar-item is-hidden-mobile" :offset="10000" />
         <control-player-play class="navbar-item" />
-        <control-player-forward
-          class="navbar-item is-hidden-mobile"
-          :offset="30000"
-        />
         <control-player-next class="navbar-item mr-auto" />
       </template>
 
@@ -115,9 +110,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ControlLink from '@/components/ControlLink.vue'
 import ControlMainVolume from '@/components/ControlMainVolume.vue'
 import ControlOutputVolume from '@/components/ControlOutputVolume.vue'
-import ControlPlayerBack from '@/components/ControlPlayerBack.vue'
 import ControlPlayerConsume from '@/components/ControlPlayerConsume.vue'
-import ControlPlayerForward from '@/components/ControlPlayerForward.vue'
 import ControlPlayerLyrics from '@/components/ControlPlayerLyrics.vue'
 import ControlPlayerNext from '@/components/ControlPlayerNext.vue'
 import ControlPlayerPlay from '@/components/ControlPlayerPlay.vue'

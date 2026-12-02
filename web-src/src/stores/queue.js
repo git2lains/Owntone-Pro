@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import queue from '@/api/queue'
-import { useConfigurationStore } from '@/stores/configuration'
 import { usePlayerStore } from '@/stores/player'
 
 export const useQueueStore = defineStore('QueueStore', {
@@ -27,13 +26,6 @@ export const useQueueStore = defineStore('QueueStore', {
     },
     isPauseAllowed() {
       return this.current && this.current.data_kind !== 'pipe'
-    },
-    isSavingAllowed() {
-      const configuration = useConfigurationStore()
-      return (
-        configuration.allow_modifying_stored_playlists &&
-        configuration.default_playlist_directory
-      )
     }
   },
   state: () => ({ count: 0, items: [], version: 0 })

@@ -50,6 +50,7 @@
 #include "listenbrainz.h"
 #include "logger.h"
 #include "lyrics_helper.h"
+#include "songlists_helper.h"
 #include "misc.h"
 #include "misc_json.h"
 #include "player.h"
@@ -3632,6 +3633,205 @@ jsonapi_reply_library_track_lyrics_post(struct httpd_request *hreq)
 }
 
 static int
+jsonapi_reply_songlists_list(struct httpd_request *hreq)
+{
+  json_object *reply;
+  int ret;
+
+  httpd_response_not_cachable(hreq);
+
+  reply = songlists_list_json();
+  if (!reply)
+    return HTTP_INTERNAL;
+
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
+jsonapi_reply_songlists_create(struct httpd_request *hreq)
+{
+  json_object *request = NULL;
+  json_object *created = NULL;
+  json_object *reply = NULL;
+  const char *name;
+  const char *desc;
+  const char *id;
+  int ret;
+
+  request = jparse_obj_from_evbuffer(hreq->in_body);
+  if (!request || !jparse_contains_key(request, "name", json_type_string))
+    {
+      jparse_free(request);
+      return HTTP_BADREQUEST;
+    }
+
+  name = jparse_str_from_obj(request, "name");
+  desc = jparse_str_from_obj(request, "description");
+  created = songlists_create(name, desc);
+  if (!created)
+    {
+      jparse_free(request);
+      return HTTP_BADREQUEST;
+    }
+
+  id = jparse_str_from_obj(created, "id");
+  if (id && (jparse_contains_key(request, "track_ids", json_type_array)
+             || jparse_contains_key(request, "paths", json_type_array)
+             || jparse_contains_key(request, "directory", json_type_string)
+             || jparse_contains_key(request, "from_queue", json_type_boolean)))
+    {
+      int added = 0;
+      int total = 0;
+      bool notfound = false;
+      songlists_add_tracks(id, request, &added, &total, &notfound);
+      json_object_object_add(created, "added", json_object_new_int(added));
+      json_object_object_add(created, "track_count", json_object_new_int(total));
+    }
+
+  jparse_free(request);
+  reply = created;
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
+jsonapi_reply_songlists_get(struct httpd_request *hreq)
+{
+  const char *id = hreq->path_parts[2];
+  bool notfound = false;
+  json_object *reply;
+  int ret;
+
+  httpd_response_not_cachable(hreq);
+
+  reply = songlists_get_json(id, &notfound);
+  if (!reply)
+    return notfound ? HTTP_NOTFOUND : HTTP_BADREQUEST;
+
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
+jsonapi_reply_songlists_update(struct httpd_request *hreq)
+{
+  const char *id = hreq->path_parts[2];
+  json_object *request = NULL;
+  json_object *paths_arr = NULL;
+  json_object *reply = NULL;
+  const char *name = NULL;
+  const char *desc = NULL;
+  bool notfound = false;
+  int ret;
+
+  request = jparse_obj_from_evbuffer(hreq->in_body);
+  if (!request)
+    return HTTP_BADREQUEST;
+
+  if (jparse_contains_key(request, "name", json_type_string))
+    name = jparse_str_from_obj(request, "name");
+  if (jparse_contains_key(request, "description", json_type_string))
+    desc = jparse_str_from_obj(request, "description");
+  jparse_array_from_obj(request, "paths", &paths_arr);
+
+  ret = songlists_update(id, name, desc, paths_arr, &notfound);
+  jparse_free(request);
+
+  if (ret < 0)
+    return notfound ? HTTP_NOTFOUND : HTTP_BADREQUEST;
+
+  reply = json_object_new_object();
+  json_object_object_add(reply, "ok", json_object_new_boolean(true));
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
+jsonapi_reply_songlists_delete(struct httpd_request *hreq)
+{
+  const char *id = hreq->path_parts[2];
+  bool notfound = false;
+  int ret;
+
+  ret = songlists_delete(id, &notfound);
+  if (ret < 0)
+    return notfound ? HTTP_NOTFOUND : HTTP_BADREQUEST;
+
+  return HTTP_NOCONTENT;
+}
+
+static int
+jsonapi_reply_songlists_tracks_add(struct httpd_request *hreq)
+{
+  const char *id = hreq->path_parts[2];
+  json_object *request = NULL;
+  json_object *reply = NULL;
+  int added = 0;
+  int total = 0;
+  bool notfound = false;
+  int ret;
+
+  request = jparse_obj_from_evbuffer(hreq->in_body);
+  if (!request)
+    return HTTP_BADREQUEST;
+
+  ret = songlists_add_tracks(id, request, &added, &total, &notfound);
+  jparse_free(request);
+
+  if (ret < 0)
+    return notfound ? HTTP_NOTFOUND : HTTP_BADREQUEST;
+
+  reply = json_object_new_object();
+  json_object_object_add(reply, "ok", json_object_new_boolean(true));
+  json_object_object_add(reply, "added", json_object_new_int(added));
+  json_object_object_add(reply, "track_count", json_object_new_int(total));
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
+jsonapi_reply_songlists_tracks_remove(struct httpd_request *hreq)
+{
+  const char *id = hreq->path_parts[2];
+  json_object *request = NULL;
+  json_object *reply = NULL;
+  int removed = 0;
+  int total = 0;
+  bool notfound = false;
+  int ret;
+
+  request = jparse_obj_from_evbuffer(hreq->in_body);
+  if (!request)
+    return HTTP_BADREQUEST;
+
+  ret = songlists_remove_tracks(id, request, &removed, &total, &notfound);
+  jparse_free(request);
+
+  if (ret < 0)
+    return notfound ? HTTP_NOTFOUND : HTTP_BADREQUEST;
+
+  reply = json_object_new_object();
+  json_object_object_add(reply, "ok", json_object_new_boolean(true));
+  json_object_object_add(reply, "removed", json_object_new_int(removed));
+  json_object_object_add(reply, "track_count", json_object_new_int(total));
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
 jsonapi_reply_library_playlists(struct httpd_request *hreq)
 {
   struct query_params query_params;
@@ -4352,9 +4552,9 @@ search_tracks(json_object *reply, struct httpd_request *hreq, const char *param_
   if (param_query)
     {
       if (media_kind)
-	query_params.filter = db_mprintf("(f.title LIKE '%%%q%%' AND f.media_kind = %d)", param_query, media_kind);
+	query_params.filter = db_mprintf("((f.title LIKE '%%%q%%' OR f.artist LIKE '%%%q%%' OR f.album LIKE '%%%q%%' OR f.fname LIKE '%%%q%%') AND f.media_kind = %d)", param_query, param_query, param_query, param_query, media_kind);
       else
-	query_params.filter = db_mprintf("(f.title LIKE '%%%q%%')", param_query);
+	query_params.filter = db_mprintf("(f.title LIKE '%%%q%%' OR f.artist LIKE '%%%q%%' OR f.album LIKE '%%%q%%' OR f.fname LIKE '%%%q%%')", param_query, param_query, param_query, param_query);
     }
   else
     {
@@ -4877,6 +5077,14 @@ static struct httpd_uri_map adm_handlers[] =
     { HTTPD_METHOD_PUT,    "^/api/library/backup$",                        jsonapi_reply_library_backup },
 
     { HTTPD_METHOD_GET,    "^/api/search$",                                jsonapi_reply_search },
+
+    { HTTPD_METHOD_GET,    "^/api/songlists$",                             jsonapi_reply_songlists_list },
+    { HTTPD_METHOD_POST,   "^/api/songlists$",                             jsonapi_reply_songlists_create },
+    { HTTPD_METHOD_GET,    "^/api/songlists/[[:alnum:]_-]+$",              jsonapi_reply_songlists_get },
+    { HTTPD_METHOD_PUT,    "^/api/songlists/[[:alnum:]_-]+$",              jsonapi_reply_songlists_update },
+    { HTTPD_METHOD_DELETE, "^/api/songlists/[[:alnum:]_-]+$",              jsonapi_reply_songlists_delete },
+    { HTTPD_METHOD_POST,   "^/api/songlists/[[:alnum:]_-]+/tracks$",       jsonapi_reply_songlists_tracks_add },
+    { HTTPD_METHOD_POST,   "^/api/songlists/[[:alnum:]_-]+/tracks/remove$", jsonapi_reply_songlists_tracks_remove },
 
     { HTTPD_METHOD_GET,    "^/api/listenbrainz$",                          jsonapi_reply_listenbrainz },
     { HTTPD_METHOD_POST,   "^/api/listenbrainz/token$",                    jsonapi_reply_listenbrainz_token_add },

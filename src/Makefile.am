@@ -58,8 +58,12 @@ GPERF_FILES = \
 
 GPERF_SRC = $(GPERF_FILES:.gperf=_hash.h)
 
-LEXER_SRC  = parsers/daap_lexer.l parsers/smartpl_lexer.l parsers/rsp_lexer.l parsers/mpd_lexer.l
-PARSER_SRC = parsers/daap_parser.y parsers/smartpl_parser.y parsers/rsp_parser.y parsers/mpd_parser.y
+LEXER_SRC  = parsers/daap_lexer.l parsers/smartpl_lexer.l parsers/rsp_lexer.l
+PARSER_SRC = parsers/daap_parser.y parsers/smartpl_parser.y parsers/rsp_parser.y
+if COND_MPD
+LEXER_SRC  += parsers/mpd_lexer.l
+PARSER_SRC += parsers/mpd_parser.y
+endif
 
 # This flag is given to Bison and tells it to produce headers. Note that
 # automake recognizes this flag too, and has special logic around it, so don't
@@ -92,9 +96,7 @@ owntone_SOURCES = main.c \
 	cache.c cache.h \
 	library/filescanner.c library/filescanner.h \
 	library/filescanner_ffmpeg.c library/filescanner_playlist.c \
-	library/filescanner_smartpl.c library/filescanner_itunes.c \
 	library/filescanner_mountwatch.c \
-	library/rssscanner.c \
 	library.c library.h \
 	$(MDNS_SRC) mdns.h \
 	remote_pairing.c remote_pairing.h \
@@ -115,6 +117,7 @@ owntone_SOURCES = main.c \
 	misc_json.c misc_json.h \
 	misc_xml.c misc_xml.h \
 	lyrics_helper.c lyrics_helper.h \
+	songlists_helper.c songlists_helper.h \
 	rng.c rng.h \
 	smartpl_query.c smartpl_query.h \
 	player.c player.h \

@@ -1,122 +1,137 @@
 <template>
-  <content-with-search
-    :components="components"
-    :expanded="expanded"
-    :get-items="getItems"
-    :history="history"
-    :results="results"
-    @search="search"
-    @search-library="search"
-    @search-query="openSearch"
-    @search-spotify="searchSpotify"
-    @expand="expand"
-  >
-    <template #help>
-      <i18n-t
-        tag="p"
-        class="help has-text-centered"
-        keypath="page.search.help"
-        scope="global"
-      >
-        <template #query>
-          <code>query:</code>
-        </template>
-        <template #help>
-          <a
-            href="https://owntone.github.io/owntone-server/smart-playlists/"
-            target="_blank"
-            v-text="$t('page.search.expression')"
-          />
-        </template>
-      </i18n-t>
+  <section class="section pb-0">
+    <div class="container">
+      <div class="columns is-centered">
+        <div class="column is-four-fifths">
+          <form @submit.prevent="search()">
+            <div class="field">
+              <div class="control has-icons-left">
+                <input
+                  v-model="searchStore.query"
+                  class="input is-rounded"
+                  type="search"
+                  :placeholder="$t('page.search.placeholder')"
+                  autocomplete="off"
+                />
+                <mdicon class="icon is-left" name="magnify" size="16" />
+              </div>
+              <p class="help has-text-centered" v-text="$t('page.search.help')" />
+            </div>
+          </form>
+          <div class="field is-grouped is-grouped-multiline mt-4">
+            <div v-for="item in searchStore.history" :key="item" class="control">
+              <div class="tags has-addons">
+                <a class="tag" @click="openSearch(item)" v-text="item" />
+                <a class="tag is-delete" @click="searchStore.remove(item)" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <content-with-heading v-if="hasSearched">
+    <template #heading>
+      <pane-title :content="{ title: $t('page.search.tracks') }" />
     </template>
-  </content-with-search>
+    <template #actions>
+      <control-button
+        :button="{
+          handler: uiStore.toggleClickPlayMode,
+          icon: 'swap-horizontal',
+          key:
+            uiStore.clickPlayMode === 'insert'
+              ? 'actions.mode-insert'
+              : 'actions.mode-replace'
+        }"
+        :class="{ 'is-success is-light': uiStore.clickPlayMode === 'insert' }"
+      />
+    </template>
+    <template #content>
+      <list-tracks :items="tracks" :uris="trackUris" icon="music-note" />
+      <div
+        v-if="tracks.total === 0 && !loading"
+        class="has-text-centered-mobile has-text-grey py-3"
+      >
+        <i v-text="$t('page.search.no-results')" />
+      </div>
+    </template>
+    <template v-if="tracks.total > tracks.items.length" #footer>
+      <control-button
+        :button="{
+          handler: loadAll,
+          title: $t('page.search.show-tracks', { count: $n(tracks.total) }, tracks.total)
+        }"
+      />
+    </template>
+  </content-with-heading>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import ContentWithSearch from '@/templates/ContentWithSearch.vue'
+import ContentWithHeading from '@/templates/ContentWithHeading.vue'
+import ControlButton from '@/components/ControlButton.vue'
 import { GroupedList } from '@/lib/GroupedList'
-import ListAlbums from '@/components/ListAlbums.vue'
-import ListArtists from '@/components/ListArtists.vue'
-import ListComposers from '@/components/ListComposers.vue'
-import ListPlaylists from '@/components/ListPlaylists.vue'
 import ListTracks from '@/components/ListTracks.vue'
+import PaneTitle from '@/components/PaneTitle.vue'
 import library from '@/api/library'
-import { useRouter } from 'vue-router'
 import { useSearchStore } from '@/stores/search'
+import { useUIStore } from '@/stores/ui'
 
-const PAGE_SIZE = 3
-const SEARCH_TYPES = [
-  'track',
-  'artist',
-  'album',
-  'composer',
-  'playlist',
-  'audiobook',
-  'podcast'
-]
+const DEFAULT_LIMIT = 100
 
-const router = useRouter()
 const searchStore = useSearchStore()
+const uiStore = useUIStore()
 
-const components = {
-  album: ListAlbums,
-  artist: ListArtists,
-  audiobook: ListAlbums,
-  composer: ListComposers,
-  playlist: ListPlaylists,
-  podcast: ListAlbums,
-  track: ListTracks
-}
+const hasSearched = ref(false)
+const loading = ref(false)
+const tracks = ref(new GroupedList())
 
-const limit = ref(PAGE_SIZE)
-const results = ref(new Map())
-const types = ref(SEARCH_TYPES)
-
-const expanded = computed(() => types.value.length === 1)
-
-const history = computed(() => searchStore.history)
-
-const getItems = (items) => items
-
-const reset = () => {
-  results.value.clear()
-  types.value.forEach((type) => {
-    results.value.set(type, new GroupedList())
-  })
-}
-
-const searchItems = async (type) => {
-  const music = type !== 'audiobook' && type !== 'podcast'
-  const kind = (music && 'music') || type
-  const parameters = {
-    limit: limit.value,
-    type: (music && type) || 'album'
+const trackUris = computed(() => {
+  if (tracks.value.items.length === 0 || tracks.value.items.length > 250) {
+    return ''
   }
+  return tracks.value.items.map((item) => item.uri).join(',')
+})
+
+const buildSearchParams = (limitArg) => {
+  const params = { limit: limitArg, type: 'track' }
   if (searchStore.query.startsWith('query:')) {
-    parameters.expression = `(${searchStore.query.replace(/^query:/u, '').trim()}) and media_kind is ${kind}`
-  } else if (music) {
-    parameters.query = searchStore.query
-    parameters.media_kind = kind
+    params.expression = searchStore.query.replace(/^query:/u, '').trim()
   } else {
-    parameters.expression = `(album includes "${searchStore.query}" or artist includes "${searchStore.query}") and media_kind is ${kind}`
+    params.query = searchStore.query
   }
-  const data = await library.search(parameters)
-  results.value.set(type, new GroupedList(data[`${parameters.type}s`]))
+  return params
 }
 
-const search = (typesArg = SEARCH_TYPES, limitArg = PAGE_SIZE) => {
-  if (searchStore.query) {
-    types.value = typesArg
-    limit.value = limitArg
-    searchStore.query = searchStore.query.trim()
-    reset()
-    types.value.forEach((type) => {
-      searchItems(type)
-    })
-    searchStore.add(searchStore.query)
+const runQuery = async (q, limitArg) => {
+  const data = await library.search(buildSearchParams(limitArg))
+  tracks.value = new GroupedList(data.tracks)
+  searchStore.add(q)
+}
+
+const finishLoading = () => {
+  loading.value = false
+}
+
+const search = async (limitArg = DEFAULT_LIMIT) => {
+  const q = searchStore.query.trim()
+  if (!q) {
+    return
   }
+  searchStore.query = q
+  hasSearched.value = true
+  loading.value = true
+  try {
+    await runQuery(q, limitArg)
+  } finally {
+    finishLoading()
+  }
+}
+
+const loadAll = () => {
+  search(-1)
 }
 
 const openSearch = (query) => {
@@ -124,15 +139,9 @@ const openSearch = (query) => {
   search()
 }
 
-const expand = (type) => {
-  search([type], -1)
-}
-
-const searchSpotify = () => {
-  router.push({ name: 'search-spotify' })
-}
-
 onMounted(() => {
-  search()
+  if (searchStore.query) {
+    search()
+  }
 })
 </script>

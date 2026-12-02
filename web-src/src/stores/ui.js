@@ -74,17 +74,10 @@ export const useUIStore = defineStore('UIStore', {
     }
   },
   state: () => ({
-    albumsSort: 1,
-    artistAlbumsSort: 1,
-    artistTracksSort: 1,
-    artistsSort: 1,
     autoOnlineLyrics: readBool(STORAGE_AUTO_ONLINE_LYRICS, true),
     clickPlayMode: readStr(STORAGE_CLICK_MODE, 'insert'),
-    composerTracksSort: 1,
-    genreTracksSort: 1,
     hideReadItems: false,
     hideSingles: false,
-    hideSpotify: false,
     miniBarLyrics: readBool(STORAGE_MINI_LYRICS, true),
     showBurgerMenu: false,
     showPlayerMenu: false,

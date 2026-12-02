@@ -3,12 +3,14 @@
     <div class="navbar-brand is-fullwidth">
       <div class="is-flex is-clipped">
         <control-link
-          v-for="menu in menus.filter((menu) => menu.show && !menu.sub)"
+          v-for="menu in topMenus"
           :key="menu.name"
           :to="{ name: menu.name }"
+          :title="$t(menu.key)"
           class="navbar-item"
         >
           <mdicon class="icon" :name="menu.icon" size="16" />
+          <span class="is-hidden-mobile ml-1 is-size-7" v-text="$t(menu.key)" />
         </control-link>
       </div>
       <a class="navbar-item ml-auto" @click="uiStore.toggleBurgerMenu">
@@ -23,7 +25,7 @@
       >
         <div class="dropdown-menu is-mobile">
           <div class="dropdown-content">
-            <template v-for="menu in menus" :key="menu.name">
+            <template v-for="menu in burgerMenus" :key="menu.key || 'sep'">
               <hr v-if="menu.separator" class="my-3" />
               <a
                 v-else-if="menu.action"
@@ -40,10 +42,7 @@
                   <mdicon class="icon" :name="menu.icon" size="16" />
                 </span>
                 <span
-                  :class="{
-                    'pl-5': menu.sub,
-                    'has-text-weight-semibold': menu.icon
-                  }"
+                  :class="{ 'has-text-weight-semibold': menu.icon }"
                   v-text="$t(menu.key)"
                 />
               </control-link>
@@ -58,14 +57,8 @@
 <script setup>
 import ControlLink from '@/components/ControlLink.vue'
 import { computed } from 'vue'
-import { useSearchStore } from '@/stores/search'
-import { useServicesStore } from '@/stores/services'
-import { useSettingsStore } from '@/stores/settings'
 import { useUIStore } from '@/stores/ui'
 
-const searchStore = useSearchStore()
-const servicesStore = useServicesStore()
-const settingsStore = useSettingsStore()
 const uiStore = useUIStore()
 
 const openUpdateDialog = () => {
@@ -73,62 +66,18 @@ const openUpdateDialog = () => {
   uiStore.hideMenus()
 }
 
-const menus = computed(() => [
-  {
-    icon: 'music-box-multiple',
-    key: 'navigation.playlists',
-    name: 'playlists',
-    show: settingsStore.showMenuItemPlaylists
-  },
-  {
-    icon: 'music',
-    key: 'navigation.music',
-    name: 'music',
-    show: settingsStore.showMenuItemMusic
-  },
-  { key: 'navigation.artists', name: 'music-artists', sub: true },
-  { key: 'navigation.albums', name: 'music-albums', sub: true },
-  { key: 'navigation.genres', name: 'music-genres', sub: true },
-  { key: 'navigation.composers', name: 'music-composers', sub: true },
-  {
-    key: 'navigation.spotify',
-    name: 'music-spotify',
-    show: servicesStore.isSpotifyActive,
-    sub: true
-  },
-  {
-    icon: 'microphone',
-    key: 'navigation.podcasts',
-    name: 'podcasts',
-    show: settingsStore.showMenuItemPodcasts
-  },
-  {
-    icon: 'book-open-variant',
-    key: 'navigation.audiobooks',
-    name: 'audiobooks',
-    show: settingsStore.showMenuItemAudiobooks
-  },
-  {
-    icon: 'radio',
-    key: 'navigation.radio',
-    name: 'radio',
-    show: settingsStore.showMenuItemRadio
-  },
-  {
-    icon: 'folder-open',
-    key: 'navigation.files',
-    name: 'files',
-    show: settingsStore.showMenuItemFiles
-  },
-  {
-    icon: 'magnify',
-    key: 'navigation.search',
-    name: searchStore.source,
-    show: settingsStore.showMenuItemSearch
-  },
+const topMenus = [
+  { icon: 'folder-open', key: 'navigation.files', name: 'files' },
+  { icon: 'playlist-music', key: 'navigation.songlists', name: 'songlists' },
+  { icon: 'magnify', key: 'navigation.search', name: 'search-library' },
+  { icon: 'playlist-play', key: 'navigation.queue', name: 'queue' },
+  { icon: 'speaker', key: 'navigation.outputs', name: 'outputs' }
+]
+
+const burgerMenus = computed(() => [
+  ...topMenus,
   { separator: true },
   { key: 'navigation.settings', name: 'settings-webinterface' },
-  { key: 'navigation.outputs', name: 'outputs' },
   { action: openUpdateDialog, key: 'navigation.update-library' },
   { key: 'navigation.about', name: 'about' }
 ])

@@ -410,11 +410,10 @@ AC_SUBST([SYSTEMD_DIR])
 
 dnl --- End options ---
 
-dnl Unconditional since we always want to produce Makefiles for dist targets
-AC_CONFIG_SUBDIRS([
-	src/libairptp
-	src/inputs/librespot-c
-])
+dnl Conditionally configure librespot-c only when Spotify is enabled
+AC_CONFIG_SUBDIRS([src/libairptp])
+AS_IF([[test "x$enable_spotify" = "xyes"]],
+	[AC_CONFIG_SUBDIRS([src/inputs/librespot-c])])
 
 AC_CONFIG_FILES([
 	src/Makefile

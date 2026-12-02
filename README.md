@@ -1,18 +1,32 @@
 # OwnTone-Pro
 
-**OwnTone-Pro** is an enhanced build of [OwnTone](https://owntone.github.io/owntone-server/) (`29.4`) designed for lossless network audio streaming (AirPlay 1/2 ALAC, Chromecast, DAAP, MPD, Spotify) with modern **QQ-Music-style playback queue ergonomics** and a **multi-tier real-time LRC lyrics engine**.
+**OwnTone-Pro** is a streamlined, high-efficiency fork of [OwnTone](https://owntone.github.io/owntone-server/) (`29.4`) purpose-built for **lossless AirPlay 1/2 (RAOP ALAC) network audio streaming** with modern **QQ-Music-style playback queue ergonomics**, **Custom Songlists**, and a **multi-tier real-time LRC lyrics engine**.
 
 ---
 
 ## ✨ What's New in OwnTone-Pro
 
-### 1. QQ-Music-Style Smart Playback Queue
-- **Non-Destructive Single-Track Insert (Default)**: Clicking a track in any list (Files, Albums, Artists, Playlists, Search) **inserts it immediately after the currently playing track and plays it**, preserving the rest of your existing queue so playback continues through your original list afterward.
-- **Smart Auto-Context When Queue Is Empty**: Clicking a track when the queue is empty automatically loads the current list/folder and starts playing from the selected track.
-- **Play Next (`+`) Action**: Every track row includes a quick one-tap button to queue the song as the next track without interrupting the current song.
-- **Flexible Playback Controls**: Toggle between **Insert Mode** and **Replace Mode** directly from the Files page or Web Interface Settings; includes **Play All**, **Shuffle**, and **Locate Current Track** (auto-scrolling to the active item in long queues).
+### 1. Lean & Focused Architecture
+Unused legacy subsystems have been stripped out from both the C daemon and the Vue 3 web client (reducing the compiled `owntone` binary from **5.4 MB to 1.0 MB** and significantly shrinking the frontend bundle):
+- **Compiled out of C backend**: Spotify (`librespot-c`), Chromecast, MPD, Last.fm, ALSA / PulseAudio / PipeWire local audio sinks, RSS podcast scanner, iTunes XML scanner, `.smartpl` / `.m3u` disk scanners, and podcast/audiobook classification.
+- **Removed from Vue 3 UI**: Spotify integration, Podcasts, Audiobooks, Internet Radio streams, metadata-based browsing (Albums / Artists / Composers / Genres), and legacy `.m3u` / Smart Playlists.
+- **Core Navigation**: Streamlined directly to **Files (`/files`)**, **Songlists (`/songlists`)**, **Search (`/search`)**, **Queue (`/queue`)**, **Now Playing (`/player`)**, **Outputs (`/outputs`)**, and **Settings (`/settings`)**.
+- **Uncompromised AirPlay Pipeline**: Retains full AirPlay 1/2 (RAOP lossless ALAC), Avahi mDNS discovery, FFmpeg decoding, WebSockets, JSON API, Artwork, and DAAP/DACP compatibility.
 
-### 2. Five-Tier Lyrics Engine & Zero-Garble Encoding Support
+### 2. Custom Songlists (`自定义歌单`)
+Persistent custom songlists stored in `/var/cache/owntone/songlists.json` (`src/songlists_helper.c`), keyed by track file `path` so songlists survive SQLite media database rebuilds or rescans:
+- **Create, Rename & Delete**: Manage personal songlists with optional descriptions and auto-derived cover art.
+- **Add From Anywhere**: Add individual tracks (`+` on any track row or Now Playing / Queue / Track modals), save entire directories from the Files browser, or save the entire current playback queue with duplicate prevention.
+- **Reorder & Remove**: Edit track order with drag-and-drop or remove individual tracks inline.
+- **Flexible Playback**: Play All sequentially, Shuffle Play, or click individual tracks in Insert/Replace mode via native queue URI `library:songlist:<id>`.
+
+### 3. QQ-Music-Style Smart Playback Queue
+- **Non-Destructive Single-Track Insert (Default)**: Clicking a track in Files, Songlists, or Search **inserts it immediately after the currently playing track and plays it**, preserving the rest of your existing queue so playback continues through your original list afterward.
+- **Smart Auto-Context When Queue Is Empty**: Clicking a track when the queue is empty automatically loads the current list/folder/songlist and starts playing from the selected track.
+- **Play Next Action**: Every track row includes a quick one-tap button to queue the song as the next track without interrupting playback.
+- **Enhanced Track Search**: Searches across track title, artist, album, and filename (`fname`), in addition to `query:` smart expressions.
+
+### 4. Five-Tier Lyrics Engine & Real-Time Lyrics UI
 Reserves full compatibility with embedded audio tags while adding comprehensive external and online lyrics resolution (`src/lyrics_helper.c`):
 
 1. **Custom Lyrics (`custom_<track_id>.lrc`)**: User-uploaded or edited lyrics saved in `/var/cache/owntone/lyrics/`.
@@ -22,45 +36,24 @@ Reserves full compatibility with embedded audio tags while adding comprehensive 
 5. **Automatic Online Matching (`?online=1`)**: Queries NetEase Cloud Music (including bilingual translation `tlyric` when available) with LRCLIB fallback, automatically caching results locally without modifying your original music directory.
 
 - **UTF-8 / UTF-16 / GBK / GB18030 Support**: Raw `.lrc` bytes are safely Base64-encoded by the C backend (`lyrics_base64`) and decoded on the frontend with strict UTF-8 validation and automatic `GB18030` fallback—eliminating garbled Chinese lyrics on `musl`/Alpine Linux.
-
-### 3. Immersive Real-Time Lyrics UI & Mini Player
-- **Responsive Dual-Pane Now Playing View**: Side-by-side cover art + full-height smooth-scrolling lyrics on desktop/tablet, with one-tap Cover/Lyrics switching on mobile.
-- **Smooth High-Precision Sync & Click-to-Seek**: Millisecond-accurate progress interpolation removes 1-second timer jitter; click any timed lyric line to seek playback directly to that position.
-- **Bilingual Display & Timing Calibration**: Automatically merges same-timestamp translation lines and provides per-track `±0.5s` offset adjustment (ideal for compensating AirPlay speaker buffering).
-- **Web LRC Editor & File Import**: Edit lyrics directly in the browser or import local `.lrc` files (UTF-8 & GBK supported) without SSH/file-server access.
-- **Persistent Bottom Mini Bar**: Displays top progress bar, cover thumbnail, live synced single-line lyric, playback controls, and queue count badge.
+- **Responsive Dual-Pane View & Mini Player**: Side-by-side cover + smooth-scrolling lyrics, click-to-seek, `±0.5s` timing calibration, inline LRC editor/importer, and persistent bottom mini bar with live single-line lyric display.
 
 ---
 
-## 🔌 New Lyrics JSON API
+## 🔌 Extended JSON API
 
-### `GET /api/library/tracks/:id/lyrics`
-Resolves lyrics for track `:id` across the 5-tier pipeline.
+### Lyrics Endpoints
+- **`GET /api/library/tracks/:id/lyrics[?online=1]`**: Resolves lyrics across the 5-tier pipeline and returns `source`, `lyrics` (UTF-8), `lyrics_base64`, and `matched_path`.
+- **`POST /api/library/tracks/:id/lyrics`**: Body `{ "lyrics": "..." }` saves custom lyrics (or clears custom/cached lyrics when empty).
 
-- **Query Parameters**:
-  - `online=1` (optional): Enable online fallback lookup (NetEase / LRCLIB) and cache result if no local/embedded lyrics exist.
-- **Response (`200 OK`)**:
-  ```json
-  {
-    "track_id": 616,
-    "source": "lrc",
-    "lyrics": "...",
-    "lyrics_base64": "...",
-    "matched_path": "/srv/media/..."
-  }
-  ```
-  - `source`: `"custom" | "lrc" | "embedded" | "cached" | "online" | "none"`
-  - `lyrics`: Present when raw bytes are valid UTF-8.
-  - `lyrics_base64`: Raw bytes encoded in Base64 (allows lossless frontend decoding for GBK/GB18030/UTF-16 files).
-
-### `POST /api/library/tracks/:id/lyrics`
-Save or clear custom lyrics for track `:id`.
-
-- **Request Body**:
-  ```json
-  { "lyrics": "[00:12.34] Custom lyric line..." }
-  ```
-  *(Sending an empty string `""` clears both custom and auto-cached lyrics for that track.)*
+### Custom Songlists Endpoints
+- **`GET /api/songlists`**: Lists all custom songlists with `track_count`, `uri` (`library:songlist:<id>`), and `artwork_url`.
+- **`POST /api/songlists`**: Creates a songlist (`{ "name": "...", "description": "..." }`); optionally accepts `track_ids`, `paths`, `directory`, or `from_queue: true` to populate tracks immediately.
+- **`GET /api/songlists/:id`**: Returns songlist metadata and resolved `tracks.items[]`.
+- **`PUT /api/songlists/:id`**: Updates `name`, `description`, and/or reordered `paths[]`.
+- **`DELETE /api/songlists/:id`**: Deletes a songlist.
+- **`POST /api/songlists/:id/tracks`**: Appends deduplicated tracks from `track_ids[]`, `paths[]`, `directory`, or `from_queue: true`.
+- **`POST /api/songlists/:id/tracks/remove`**: Removes tracks matching `path` or `paths[]`.
 
 ---
 
@@ -76,7 +69,7 @@ npm run build
 Built assets are output to `../htdocs` with automatic cache-busting query strings (`?v=...`) injected into `htdocs/index.html`.
 
 ### Multi-Stage Docker Build (Alpine Linux / x86_64 & aarch64)
-`Dockerfile.n1` builds directly on top of the official `docker.io/owntone/owntone:latest` runtime image, preserving OpenRC, Avahi, D-Bus, and AirPlay 1/2 compatibility:
+`Dockerfile.n1` builds on top of an OwnTone Alpine base image while preserving OpenRC, Avahi, D-Bus, and AirPlay 1/2 compatibility:
 
 ```bash
 docker build --network=host -f Dockerfile.n1 -t owntone-pro:latest .
@@ -86,6 +79,8 @@ docker build --network=host -f Dockerfile.n1 -t owntone-pro:latest .
 
 ### Run Container
 ```bash
+chown -R root:root /path/to/owntone/cache
+chmod -R 777 /path/to/owntone/cache
 docker run -d --name=owntone \
   --dns=127.0.0.1 \
   -e TZ=Asia/Shanghai \

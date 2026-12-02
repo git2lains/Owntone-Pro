@@ -3,6 +3,7 @@
   <router-view v-slot="{ Component }">
     <component :is="Component" />
   </router-view>
+  <modal-dialog-add-to-songlist />
   <modal-dialog-remote-pairing
     :show="remotesStore.active"
     @close="remotesStore.active = false"
@@ -23,6 +24,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 import ListNotifications from '@/components/ListNotifications.vue'
+import ModalDialogAddToSonglist from '@/components/ModalDialogAddToSonglist.vue'
 import ModalDialogRemotePairing from '@/components/ModalDialogRemotePairing.vue'
 import ModalDialogUpdate from '@/components/ModalDialogUpdate.vue'
 import NavbarBottom from '@/components/NavbarBottom.vue'
@@ -32,13 +34,13 @@ import { useConfigurationStore } from '@/stores/configuration'
 import { useI18n } from 'vue-i18n'
 import { useLibraryStore } from '@/stores/library'
 import { useNotificationsStore } from '@/stores/notifications'
-import { useOutputsStore } from './stores/outputs'
+import { useOutputsStore } from '@/stores/outputs'
 import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
-import { useRemotesStore } from './stores/remotes'
-import { useServicesStore } from '@/stores/services'
+import { useRemotesStore } from '@/stores/remotes'
 import { useSettingsStore } from '@/stores/settings'
-import { useUIStore } from './stores/ui'
+import { useSonglistsStore } from '@/stores/songlists'
+import { useUIStore } from '@/stores/ui'
 
 const configurationStore = useConfigurationStore()
 const libraryStore = useLibraryStore()
@@ -47,8 +49,8 @@ const outputsStore = useOutputsStore()
 const playerStore = usePlayerStore()
 const queueStore = useQueueStore()
 const remotesStore = useRemotesStore()
-const servicesStore = useServicesStore()
 const settingsStore = useSettingsStore()
+const songlistsStore = useSonglistsStore()
 const uiStore = useUIStore()
 const { t } = useI18n()
 
@@ -60,7 +62,6 @@ const handlers = {
   pairing: [remotesStore.initialise],
   player: [playerStore.initialise],
   queue: [queueStore.initialise],
-  services: [servicesStore.initialise],
   settings: [settingsStore.initialise],
   update: [libraryStore.initialise],
   volume: [playerStore.initialise, outputsStore.initialise]
@@ -143,6 +144,7 @@ const connect = async () => {
     uiStore.hideSingles = configurationStore.hide_singles
     document.title = configurationStore.library_name
     openWebsocket()
+    songlistsStore.fetchAll()
   } catch {
     notificationsStore.add({
       text: t('server.connection-failed') ?? 'Connection failed',
