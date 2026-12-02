@@ -81,6 +81,24 @@ const updateClipping = () => {
 
 watch(() => [uiStore.showBurgerMenu, uiStore.showPlayerMenu], updateClipping)
 
+const updateDocumentTitle = () => {
+  const { artist, title } = queueStore.current
+  if (title) {
+    document.title = [title, artist].filter(Boolean).join(' - ')
+  } else {
+    document.title = configurationStore.library_name
+  }
+}
+
+watch(
+  () => [
+    queueStore.current?.title,
+    queueStore.current?.artist,
+    configurationStore.library_name
+  ],
+  updateDocumentTitle
+)
+
 watch(
   () => queueStore.current?.track_id,
   (trackId) => {
@@ -142,7 +160,7 @@ const connect = async () => {
   try {
     await configurationStore.initialise()
     uiStore.hideSingles = configurationStore.hide_singles
-    document.title = configurationStore.library_name
+    updateDocumentTitle()
     openWebsocket()
     songlistsStore.fetchAll()
   } catch {
