@@ -1,16 +1,17 @@
 <template>
   <nav class="navbar is-fixed-top is-top">
     <div class="navbar-brand is-fullwidth">
-      <div class="is-flex is-clipped">
+      <div class="is-flex is-clipped top-nav-list">
         <control-link
           v-for="menu in topMenus"
           :key="menu.name"
           :to="{ name: menu.name }"
           :title="$t(menu.key)"
-          class="navbar-item"
+          class="navbar-item top-nav-item"
+          :class="{ 'is-active-tab': isActiveTab(menu.name) }"
         >
           <mdicon class="icon" :name="menu.icon" size="16" />
-          <span class="is-hidden-mobile ml-1 is-size-7" v-text="$t(menu.key)" />
+          <span class="is-hidden-mobile is-size-7" v-text="$t(menu.key)" />
         </control-link>
       </div>
       <a class="navbar-item ml-auto" @click="uiStore.toggleBurgerMenu">
@@ -57,9 +58,18 @@
 <script setup>
 import ControlLink from '@/components/ControlLink.vue'
 import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 
+const route = useRoute()
 const uiStore = useUIStore()
+
+const isActiveTab = (name) => {
+  if (name === 'songlists') {
+    return route.name === 'songlists' || route.name === 'songlist-tracks'
+  }
+  return route.name === name
+}
 
 const openUpdateDialog = () => {
   uiStore.showUpdateDialog = true
@@ -86,5 +96,29 @@ const burgerMenus = computed(() => [
 <style scoped>
 .is-fullwidth {
   width: 100%;
+}
+.top-nav-list {
+  gap: 0.2rem;
+  padding-left: 0.35rem;
+}
+.top-nav-item {
+  width: auto !important;
+  padding: 0 0.85rem !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border-bottom: 2px solid transparent;
+}
+.top-nav-item.is-active-tab {
+  color: #31c27c !important;
+  border-bottom-color: #31c27c;
+  font-weight: 600;
+}
+@media screen and (max-width: 768px) {
+  .top-nav-item {
+    padding: 0 0.65rem !important;
+  }
 }
 </style>
