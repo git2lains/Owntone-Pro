@@ -68,6 +68,8 @@ const handlers = {
 const scheduledHandlers = new Map()
 const EVENTS = Object.keys(handlers)
 const HANDLER_DEBOUNCE_MS = 50
+const SYNC_INTERVAL_MS = 8000
+let syncTimerId = 0
 
 const updateClipping = () => {
   document.documentElement.classList.toggle(
@@ -77,6 +79,17 @@ const updateClipping = () => {
 }
 
 watch(() => [uiStore.showBurgerMenu, uiStore.showPlayerMenu], updateClipping)
+
+watch(
+  () => queueStore.current?.track_id,
+  (trackId) => {
+    if (trackId && trackId !== playerStore.lyricsTrackId) {
+      playerStore.loadLyrics(trackId, false)
+    } else if (!trackId && playerStore.lyricsTrackId) {
+      playerStore.resetLyricsState()
+    }
+  }
+)
 
 const handleEvents = (events = []) => {
   events.forEach((event) => {
@@ -143,11 +156,17 @@ onMounted(() => {
   connect()
   window.addEventListener('focus', focusHandler)
   document.addEventListener('visibilitychange', visibilityHandler)
+  syncTimerId = window.setInterval(() => {
+    if (playerStore.isPlaying && document.visibilityState === 'visible') {
+      playerStore.initialise()
+    }
+  }, SYNC_INTERVAL_MS)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('focus', focusHandler)
   document.removeEventListener('visibilitychange', visibilityHandler)
+  window.clearInterval(syncTimerId)
   scheduledHandlers.forEach((timeoutId) => clearTimeout(timeoutId))
   scheduledHandlers.clear()
   socket?.close()

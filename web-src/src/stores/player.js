@@ -11,6 +11,7 @@ import { useUIStore } from '@/stores/ui'
 
 const STORAGE_SHOW_LYRICS = 'owntone_pro_show_lyrics'
 const STORAGE_OFFSET_PREFIX = 'owntone_pro_lyrics_offset_'
+let lyricsRequestSeq = 0
 
 const readShowLyrics = () => {
   try {
@@ -73,23 +74,41 @@ const applyLyricsState = (store, result) => {
 const beginLyricsLoad = (store, trackId) => {
   store.lyricsTrackId = trackId
   store.lyricsOffsetMs = readTrackOffset(trackId)
+  store.lyricsContent = ''
+  store.lyricsSource = 'none'
+  store.lyricsMatchedPath = ''
   store.lyricsLoading = true
 }
 
 const executeLyricsLoad = async (store, trackId, forceOnline) => {
+  lyricsRequestSeq += 1
+  const seq = lyricsRequestSeq
   try {
     const result = await fetchTrackLyricsData(trackId, forceOnline)
-    if (store.lyricsTrackId === trackId) {
+    if (seq === lyricsRequestSeq && store.lyricsTrackId === trackId) {
       applyLyricsState(store, result)
     }
   } catch {
-    if (store.lyricsTrackId === trackId) {
+    if (seq === lyricsRequestSeq && store.lyricsTrackId === trackId) {
       applyLyricsState(store, { content: '', matchedPath: '', source: 'none' })
     }
   } finally {
-    if (store.lyricsTrackId === trackId) {
+    if (seq === lyricsRequestSeq && store.lyricsTrackId === trackId) {
       store.lyricsLoading = false
     }
+  }
+}
+
+const syncTrackLyrics = async (store) => {
+  const queueStore = useQueueStore()
+  if (store.item_id > 0 && !queueStore.current?.id) {
+    await queueStore.initialise()
+  }
+  const trackId = queueStore.current?.track_id || 0
+  if (trackId && trackId !== store.lyricsTrackId) {
+    await store.loadLyrics(trackId, false)
+  } else if (!trackId && store.lyricsTrackId) {
+    store.resetLyricsState()
   }
 }
 
@@ -101,8 +120,6 @@ export const usePlayerStore = defineStore('PlayerStore', {
     async initialise() {
       const data = await player.state()
       const syncedAt = performance.now()
-      const trackId = useQueueStore().current.track_id || 0
-      const previousTrackId = this.lyricsTrackId
 
       this.$patch({
         consume: data.consume,
@@ -117,11 +134,7 @@ export const usePlayerStore = defineStore('PlayerStore', {
         volume: data.volume
       })
 
-      if (trackId && trackId !== previousTrackId) {
-        await this.loadLyrics(trackId, false)
-      } else if (!trackId && previousTrackId) {
-        this.resetLyricsState()
-      }
+      await syncTrackLyrics(this)
     },
     async loadLyrics(trackId, forceOnline = false) {
       if (!trackId) {

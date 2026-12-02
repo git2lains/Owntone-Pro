@@ -61,8 +61,7 @@
       ref="scrollContainer"
       class="lyrics-scroll"
       @wheel.passive="onUserScroll"
-      @touchstart.passive="onUserScroll"
-      @scroll.passive="onNativeScroll"
+      @touchmove.passive="onUserScroll"
     >
       <div v-if="playerStore.lyricsLoading" class="lyrics-empty">
         <mdicon class="icon mdi-spin mb-2" name="loading" size="28" />
@@ -144,7 +143,6 @@ const userScrolling = ref(false)
 const showEditor = ref(false)
 let tickTimer = null
 let scrollReleaseTimer = null
-let programScrolling = false
 
 const trackId = computed(() => queueStore.current?.track_id || 0)
 const parsed = computed(() => playerStore.parsedLyrics)
@@ -179,23 +177,23 @@ const updateNowMs = () => {
   }
 }
 const applyScrollTop = (container, top, smooth) => {
-  programScrolling = true
   let behavior = 'auto'
   if (smooth) {
     behavior = 'smooth'
   }
   container.scrollTo({ behavior, top: Math.max(0, top) })
-  window.setTimeout(() => {
-    programScrolling = false
-  }, 350)
 }
 const scrollToActive = (smooth = true) => {
-  if (userScrolling.value || activeIndex.value < 0) {
+  const container = scrollContainer.value
+  if (userScrolling.value || !container) {
     return
   }
-  const container = scrollContainer.value
+  if (activeIndex.value < 0) {
+    applyScrollTop(container, 0, smooth)
+    return
+  }
   const el = verseRefs.value[activeIndex.value]
-  if (container && el) {
+  if (el) {
     const top = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2
     applyScrollTop(container, top, smooth)
   }
@@ -210,11 +208,6 @@ const onUserScroll = () => {
     userScrolling.value = false
     scrollToActive(true)
   }, USER_SCROLL_LOCK_MS)
-}
-const onNativeScroll = () => {
-  if (!programScrolling && parsed.value.synchronised) {
-    onUserScroll()
-  }
 }
 const recenterActive = () => {
   userScrolling.value = false
@@ -254,7 +247,7 @@ const searchOnline = async () => {
 }
 watch(activeIndex, () => nextTick(() => scrollToActive(true)))
 watch(
-  () => playerStore.lyricsContent,
+  () => [playerStore.lyricsTrackId, playerStore.lyricsContent],
   () => {
     verseRefs.value = []
     userScrolling.value = false
