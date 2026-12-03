@@ -81,7 +81,8 @@ const topMenus = [
   { icon: 'playlist-music', key: 'navigation.songlists', name: 'songlists' },
   { icon: 'magnify', key: 'navigation.search', name: 'search-library' },
   { icon: 'playlist-play', key: 'navigation.queue', name: 'queue' },
-  { icon: 'speaker', key: 'navigation.outputs', name: 'outputs' }
+  { icon: 'speaker', key: 'navigation.outputs', name: 'outputs' },
+  { icon: 'tune-vertical', key: 'navigation.equalizer', name: 'equalizer' }
 ]
 
 const burgerMenus = computed(() => [

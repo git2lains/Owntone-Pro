@@ -138,6 +138,7 @@
     "files": "文件",
     "genres": "流派",
     "music": "音乐",
+    "equalizer": "均衡器",
     "outputs": "输出",
     "playlists": "播放列表",
     "podcasts": "播客",
@@ -223,6 +224,28 @@
         "history": "历史",
         "spotify": "Spotify"
       }
+    },
+    "equalizer": {
+      "bands": "十段图示均衡器",
+      "enabled": "已开启",
+      "info": "对所有输出（AirPlay 与 HTTP 流）同时生效。",
+      "preamp": "前级增益",
+      "presets": {
+        "ballad": "慢歌",
+        "blues": "蓝调",
+        "classical": "古典",
+        "country": "乡村",
+        "custom": "自定义",
+        "dance": "舞曲",
+        "electronic": "电子乐",
+        "flat": "关闭",
+        "jazz": "爵士",
+        "pop": "流行",
+        "rock": "摇滚",
+        "vocal": "人声"
+      },
+      "reset": "重置",
+      "title": "均衡器"
     },
     "outputs": {
       "title": "输出"

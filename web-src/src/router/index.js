@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import PageAbout from '@/pages/PageAbout.vue'
+import PageEqualizer from '@/pages/PageEqualizer.vue'
 import PageFiles from '@/pages/PageFiles.vue'
 import PageOutputs from '@/pages/PageOutputs.vue'
 import PagePlayer from '@/pages/PagePlayer.vue'
@@ -16,6 +17,7 @@ export const router = createRouter({
   routes: [
     { path: '/', redirect: { name: 'files' } },
     { component: PageAbout, name: 'about', path: '/about' },
+    { component: PageEqualizer, name: 'equalizer', path: '/equalizer' },
     { component: PageFiles, name: 'files', path: '/files' },
     { component: PageOutputs, name: 'outputs', path: '/outputs' },
     { component: PagePlayer, name: 'player', path: '/player' },

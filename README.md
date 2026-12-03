@@ -40,6 +40,16 @@ Reserves full compatibility with embedded audio tags while adding comprehensive 
 
 ---
 
+### 5. 10-Band Graphic Equalizer (`均衡器`)
+A server-side equalizer (`src/equalizer.c`) is applied to the player's PCM right before it reaches the outputs, so **AirPlay speakers and the browser HTTP stream share one EQ** and changes are heard live (no track restart):
+- 10 peaking bands (31 Hz - 16 kHz, ±12 dB) plus a ±12 dB preamp, with presets (Pop, Dance, Blues, Classical, Jazz, Ballad, Electronic, Rock, Country, Vocal, Custom). Double-click a band to zero it.
+- Settings persist in `/var/cache/owntone/equalizer.json`; the bypass path is zero-cost when disabled.
+- New **Equalizer** entry in the top navigation (`/equalizer`).
+
+### 6. Unified Output Controls
+The browser HTTP stream now has a single shared state (`stores/stream.js`): the top **Outputs** page and the bottom-right player menu stay in sync, and starting the stream always stops any previous one, so the sound can no longer be doubled.
+---
+
 ## 🔌 Extended JSON API
 
 ### Lyrics Endpoints
@@ -55,6 +65,11 @@ Reserves full compatibility with embedded audio tags while adding comprehensive 
 - **`POST /api/songlists/:id/tracks`**: Appends deduplicated tracks from `track_ids[]`, `paths[]`, `directory`, or `from_queue: true`.
 - **`POST /api/songlists/:id/tracks/remove`**: Removes tracks matching `path` or `paths[]`.
 
+---
+
+### Equalizer Endpoints
+- `GET /api/equalizer` - `{ enabled, preamp, bands: [10 dB values], frequencies: [10 Hz values] }`
+- `PUT /api/equalizer` - body accepts any of `enabled`, `preamp`, `bands` (array of 10); persisted immediately.
 ---
 
 ## 🛠️ Build & Docker Deployment

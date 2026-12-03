@@ -83,6 +83,7 @@
 
 // Audio and metadata outputs
 #include "outputs.h"
+#include "equalizer.h"
 
 // Audio and metadata input
 #include "input.h"
@@ -1349,6 +1350,7 @@ playback_cb(int fd, short what, void *arg)
 
       pb_session.read_deficit -= nbytes;
 
+      equalizer_process(pb_session.buffer, nbytes, pb_session.quality.sample_rate, pb_session.quality.bits_per_sample, pb_session.quality.channels);
       outputs_write(pb_session.buffer, nbytes, nsamples, &pb_session.quality, &pb_session.pts);
 
       if (nbytes < pb_session.bufsize)

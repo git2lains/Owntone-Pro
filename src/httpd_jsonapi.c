@@ -51,6 +51,7 @@
 #include "logger.h"
 #include "lyrics_helper.h"
 #include "songlists_helper.h"
+#include "equalizer.h"
 #include "misc.h"
 #include "misc_json.h"
 #include "player.h"
@@ -3720,6 +3721,33 @@ jsonapi_reply_songlists_get(struct httpd_request *hreq)
 }
 
 static int
+jsonapi_reply_equalizer_get(struct httpd_request *hreq)
+{
+  json_object *reply = equalizer_get_json();
+  int ret;
+
+  ret = evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(reply));
+  jparse_free(reply);
+
+  return (ret < 0) ? HTTP_INTERNAL : HTTP_OK;
+}
+
+static int
+jsonapi_reply_equalizer_put(struct httpd_request *hreq)
+{
+  json_object *request;
+  int ret;
+
+  request = jparse_obj_from_evbuffer(hreq->in_body);
+  if (!request)
+    return HTTP_BADREQUEST;
+
+  ret = equalizer_set_json(request);
+  jparse_free(request);
+
+  return (ret < 0) ? HTTP_BADREQUEST : HTTP_NOCONTENT;
+}
+static int
 jsonapi_reply_songlists_update(struct httpd_request *hreq)
 {
   const char *id = hreq->path_parts[2];
@@ -5037,6 +5065,8 @@ static struct httpd_uri_map adm_handlers[] =
     { HTTPD_METHOD_PUT,    "^/api/player/shuffle$",                        jsonapi_reply_player_shuffle },
     { HTTPD_METHOD_PUT,    "^/api/player/repeat$",                         jsonapi_reply_player_repeat },
     { HTTPD_METHOD_PUT,    "^/api/player/consume$",                        jsonapi_reply_player_consume },
+    { HTTPD_METHOD_GET,    "^/api/equalizer$",                             jsonapi_reply_equalizer_get },
+    { HTTPD_METHOD_PUT,    "^/api/equalizer$",                             jsonapi_reply_equalizer_put },
     { HTTPD_METHOD_PUT,    "^/api/player/volume$",                         jsonapi_reply_player_volume },
     { HTTPD_METHOD_PUT,    "^/api/player/seek$",                           jsonapi_reply_player_seek },
 
