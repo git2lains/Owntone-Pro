@@ -1,5 +1,8 @@
 <template>
-  <section class="player-page px-4 py-4">
+  <section
+    class="player-page px-4 py-4"
+    :class="{ 'is-fullscreen': uiStore.playerFullscreen }"
+  >
     <div v-if="!queueStore.isEmpty" class="player-shell mx-auto">
       <div
         class="player-grid"
@@ -136,6 +139,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
 import { useSettingsStore } from '@/stores/settings'
 import { useSonglistsStore } from '@/stores/songlists'
+import { useUIStore } from '@/stores/ui'
 
 const INTERVAL = 1000
 const TICK_MS = 250
@@ -145,6 +149,7 @@ const playerStore = usePlayerStore()
 const queueStore = useQueueStore()
 const settingsStore = useSettingsStore()
 const songlistsStore = useSonglistsStore()
+const uiStore = useUIStore()
 const { t } = useI18n()
 
 const intervalId = ref(0)
@@ -266,6 +271,9 @@ onUnmounted(() => {
   if (intervalId.value > 0) {
     window.clearInterval(intervalId.value)
     intervalId.value = 0
+  }
+  if (uiStore.playerFullscreen) {
+    uiStore.exitPlayerFullscreen()
   }
 })
 </script>

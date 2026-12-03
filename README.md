@@ -36,7 +36,7 @@ Reserves full compatibility with embedded audio tags while adding comprehensive 
 5. **Automatic Online Matching (`?online=1`)**: Queries NetEase Cloud Music (including bilingual translation `tlyric` when available) with LRCLIB fallback, automatically caching results locally without modifying your original music directory.
 
 - **UTF-8 / UTF-16 / GBK / GB18030 Support**: Raw `.lrc` bytes are safely Base64-encoded by the C backend (`lyrics_base64`) and decoded on the frontend with strict UTF-8 validation and automatic `GB18030` fallback—eliminating garbled Chinese lyrics on `musl`/Alpine Linux.
-- **Responsive Dual-Pane View & Mini Player**: Side-by-side cover + smooth-scrolling lyrics, click-to-seek, `±0.5s` timing calibration, inline LRC editor/importer, and persistent bottom mini bar with live single-line lyric display.
+- **Responsive Dual-Pane View, Fullscreen Mode & Mini Player**: Side-by-side cover + smooth-scrolling lyrics, one-click fullscreen immersive lyrics toggle (hides the top navbar, expands the lyric viewport/typography, syncs with `Esc` / browser fullscreen), click-to-seek, `±0.5s` timing calibration, inline LRC editor/importer, and persistent bottom mini bar with live single-line lyric display.
 
 ---
 

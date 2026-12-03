@@ -413,6 +413,8 @@
     "editor-placeholder": "[00:12.34] Paste or edit LRC lyrics here...",
     "editor-title": "Edit Lyrics",
     "empty": "No lyrics found for this track",
+    "fullscreen": "Fullscreen",
+    "fullscreen-exit": "Exit fullscreen",
     "import-edit": "Import / Edit LRC",
     "loading": "Loading lyrics…",
     "lrc-content": "LRC Content",

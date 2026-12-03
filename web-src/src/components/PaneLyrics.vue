@@ -39,6 +39,14 @@
         </button>
         <button
           class="button is-small is-rounded"
+          :class="{ 'is-success is-light': uiStore.playerFullscreen }"
+          :title="fullscreenTitle"
+          @click="uiStore.togglePlayerFullscreen"
+        >
+          <mdicon class="icon" :name="fullscreenIcon" size="15" />
+        </button>
+        <button
+          class="button is-small is-rounded"
           :class="{ 'is-loading': playerStore.lyricsLoading }"
           :disabled="!trackId || playerStore.lyricsLoading"
           :title="$t('lyrics.search-online')"
@@ -128,12 +136,14 @@ import { useI18n } from 'vue-i18n'
 import { useNotificationsStore } from '@/stores/notifications'
 import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
+import { useUIStore } from '@/stores/ui'
 
 const TICK_INTERVAL_MS = 100
 const USER_SCROLL_LOCK_MS = 4000
 const playerStore = usePlayerStore()
 const queueStore = useQueueStore()
 const notificationsStore = useNotificationsStore()
+const uiStore = useUIStore()
 const { t } = useI18n()
 
 const nowMs = ref(0)
@@ -146,6 +156,18 @@ let scrollReleaseTimer = null
 
 const trackId = computed(() => queueStore.current?.track_id || 0)
 const parsed = computed(() => playerStore.parsedLyrics)
+const fullscreenIcon = computed(() => {
+  if (uiStore.playerFullscreen) {
+    return 'fullscreen-exit'
+  }
+  return 'fullscreen'
+})
+const fullscreenTitle = computed(() => {
+  if (uiStore.playerFullscreen) {
+    return t('lyrics.fullscreen-exit')
+  }
+  return t('lyrics.fullscreen')
+})
 const activeIndex = computed(() => {
   if (!parsed.value.synchronised) {
     return -1
@@ -246,6 +268,10 @@ const searchOnline = async () => {
   }
 }
 watch(activeIndex, () => nextTick(() => scrollToActive(true)))
+watch(
+  () => uiStore.playerFullscreen,
+  () => nextTick(() => scrollToActive(false))
+)
 watch(
   () => [playerStore.lyricsTrackId, playerStore.lyricsContent],
   () => {

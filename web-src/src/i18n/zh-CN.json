@@ -412,6 +412,8 @@
     "editor-placeholder": "[00:12.34] 在此粘贴或编辑 LRC 歌词...",
     "editor-title": "编辑歌词",
     "empty": "暂未找到该曲目的歌词",
+    "fullscreen": "全屏",
+    "fullscreen-exit": "取消全屏",
     "import-edit": "导入 / 编辑 LRC",
     "loading": "正在加载歌词…",
     "lrc-content": "LRC 歌词内容",

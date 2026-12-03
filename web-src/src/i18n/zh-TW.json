@@ -442,5 +442,9 @@
       "show-menu-item-radio": "電台",
       "show-menu-item-search": "搜尋"
     }
+  },
+  "lyrics": {
+    "fullscreen": "全螢幕",
+    "fullscreen-exit": "取消全螢幕"
   }
 }

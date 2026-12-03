@@ -1,5 +1,5 @@
 <template>
-  <navbar-top />
+  <navbar-top v-show="!uiStore.playerFullscreen" />
   <router-view v-slot="{ Component }">
     <component :is="Component" />
   </router-view>
@@ -147,6 +147,21 @@ const visibilityHandler = () => {
   }
 }
 
+const fullscreenChangeHandler = () => {
+  const active = Boolean(
+    document.fullscreenElement || document.webkitFullscreenElement
+  )
+  if (!active && uiStore.playerFullscreen) {
+    uiStore.setPlayerFullscreen(false)
+  }
+}
+
+const keydownHandler = (event) => {
+  if (event.key === 'Escape' && uiStore.playerFullscreen) {
+    uiStore.exitPlayerFullscreen()
+  }
+}
+
 const openWebsocket = () => {
   socket = createWebsocket()
   socket.onopen = () => {
@@ -175,7 +190,10 @@ const connect = async () => {
 onMounted(() => {
   connect()
   window.addEventListener('focus', focusHandler)
+  window.addEventListener('keydown', keydownHandler)
   document.addEventListener('visibilitychange', visibilityHandler)
+  document.addEventListener('fullscreenchange', fullscreenChangeHandler)
+  document.addEventListener('webkitfullscreenchange', fullscreenChangeHandler)
   syncTimerId = window.setInterval(() => {
     if (playerStore.isPlaying && document.visibilityState === 'visible') {
       playerStore.initialise()
@@ -185,7 +203,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('focus', focusHandler)
+  window.removeEventListener('keydown', keydownHandler)
   document.removeEventListener('visibilitychange', visibilityHandler)
+  document.removeEventListener('fullscreenchange', fullscreenChangeHandler)
+  document.removeEventListener('webkitfullscreenchange', fullscreenChangeHandler)
   window.clearInterval(syncTimerId)
   scheduledHandlers.forEach((timeoutId) => clearTimeout(timeoutId))
   scheduledHandlers.clear()

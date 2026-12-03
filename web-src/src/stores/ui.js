@@ -32,8 +32,56 @@ const writeStorage = (key, value) => {
   }
 }
 
+const syncBodyFullscreenClass = (active) => {
+  document.body.classList.toggle('is-player-fullscreen', Boolean(active))
+}
+
+const isBrowserFullscreen = () =>
+  Boolean(document.fullscreenElement || document.webkitFullscreenElement)
+
+const requestBrowserFullscreen = () => {
+  if (isBrowserFullscreen()) {
+    return
+  }
+  const el = document.documentElement
+  try {
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => null)
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen()
+    }
+  } catch {
+    // Ignore unsupported fullscreen errors
+  }
+}
+
+const exitBrowserFullscreen = () => {
+  if (!isBrowserFullscreen()) {
+    return
+  }
+  try {
+    if (document.exitFullscreen) {
+      document.exitFullscreen().catch(() => null)
+    } else if (document.webkitExitFullscreen) {
+      document.webkitExitFullscreen()
+    }
+  } catch {
+    // Ignore exit fullscreen errors
+  }
+}
+
 export const useUIStore = defineStore('UIStore', {
   actions: {
+    enterPlayerFullscreen() {
+      this.playerFullscreen = true
+      syncBodyFullscreenClass(true)
+      requestBrowserFullscreen()
+    },
+    exitPlayerFullscreen() {
+      this.playerFullscreen = false
+      syncBodyFullscreenClass(false)
+      exitBrowserFullscreen()
+    },
     hideMenus() {
       this.showBurgerMenu = false
       this.showPlayerMenu = false
@@ -54,6 +102,10 @@ export const useUIStore = defineStore('UIStore', {
       this.miniBarLyrics = Boolean(enabled)
       writeStorage(STORAGE_MINI_LYRICS, this.miniBarLyrics)
     },
+    setPlayerFullscreen(active) {
+      this.playerFullscreen = Boolean(active)
+      syncBodyFullscreenClass(this.playerFullscreen)
+    },
     toggleBurgerMenu() {
       this.showPlayerMenu = false
       this.showBurgerMenu = !this.showBurgerMenu
@@ -68,6 +120,13 @@ export const useUIStore = defineStore('UIStore', {
     toggleHideReadItems() {
       this.hideReadItems = !this.hideReadItems
     },
+    togglePlayerFullscreen() {
+      if (this.playerFullscreen) {
+        this.exitPlayerFullscreen()
+      } else {
+        this.enterPlayerFullscreen()
+      }
+    },
     togglePlayerMenu() {
       this.showBurgerMenu = false
       this.showPlayerMenu = !this.showPlayerMenu
@@ -79,6 +138,7 @@ export const useUIStore = defineStore('UIStore', {
     hideReadItems: false,
     hideSingles: false,
     miniBarLyrics: readBool(STORAGE_MINI_LYRICS, true),
+    playerFullscreen: false,
     showBurgerMenu: false,
     showPlayerMenu: false,
     showUpdateDialog: false
