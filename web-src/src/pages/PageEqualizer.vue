@@ -74,19 +74,23 @@ const DEFAULT_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 
 // Gains in dB for 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k
 const PRESETS = {
-  flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  pop: [-1.5, -1, 0, 2, 4, 4, 2, 0, -1, -1.5],
-  dance: [6, 4, 2, 0, 0, -3, -4, -4, 0, 0],
+  ballad: [2, 3, 1, 0, -1, 0, 1, 2, 3, 2],
   blues: [3, 2, 0, -2, -1, 1, 3, 3, 4, 5],
   classical: [0, 0, 0, 0, 0, 0, -4, -4, -4, -6],
-  jazz: [4, 3, 1, 2, -2, -2, 0, 1, 3, 4],
-  ballad: [2, 3, 1, 0, -1, 0, 1, 2, 3, 2],
-  electronic: [4, 4, 1, 0, -2, 2, 1, 1, 4, 5],
-  rock: [5, 4, 2, -1, -2, -1, 2, 4, 5, 5],
   country: [-1, 0, 0, 2, 3, 3, 2, 1, 2, 2],
+  dance: [6, 4, 2, 0, 0, -3, -4, -4, 0, 0],
+  electronic: [4, 4, 1, 0, -2, 2, 1, 1, 4, 5],
+  flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  jazz: [4, 3, 1, 2, -2, -2, 0, 1, 3, 4],
+  pop: [-1.5, -1, 0, 2, 4, 4, 2, 0, -1, -1.5],
+  rock: [5, 4, 2, -1, -2, -1, 2, 4, 5, 5],
   vocal: [-3, -3, -2, 1, 4, 4, 3, 1, 0, -1]
 }
-const presetNames = [...Object.keys(PRESETS), 'custom']
+const presetNames = [
+  'flat',
+  ...Object.keys(PRESETS).filter((name) => name !== 'flat'),
+  'custom'
+]
 
 const enabled = ref(false)
 const preamp = ref(0)
@@ -101,11 +105,11 @@ const currentPreset = computed(() => {
   const found = Object.entries(PRESETS).find(([, gains]) =>
     gains.every((g, i) => Math.abs(g - bands.value[i]) < 0.01)
   )
-  return found ? found[0] : 'custom'
+  return found?.[0] ?? 'custom'
 })
 
-const formatFreq = (f) => (f >= 1000 ? `${f / 1000}k` : String(f))
-const formatGain = (g) => `${g > 0 ? '+' : ''}${Number(g).toFixed(1)}`
+const formatFreq = (f) => (f >= 1000 && `${f / 1000}k`) || String(f)
+const formatGain = (g) => `${(g > 0 && '+') || ''}${Number(g).toFixed(1)}`
 
 const push = () => {
   clearTimeout(timer)
@@ -116,12 +120,14 @@ const push = () => {
         enabled: enabled.value,
         preamp: preamp.value
       })
-      .catch(() => {})
+      .catch(() => null)
   }, 120)
 }
 
 const setBand = (i, value) => {
-  bands.value = bands.value.map((g, idx) => (idx === i ? value : g))
+  const next = [...bands.value]
+  next[i] = value
+  bands.value = next
   // Adjusting any band implicitly turns the equalizer on
   enabled.value = true
   push()
@@ -152,7 +158,7 @@ const reset = () => {
 onMounted(async () => {
   try {
     const { data } = await equalizer.get()
-    enabled.value = !!data.enabled
+    enabled.value = Boolean(data.enabled)
     preamp.value = Number(data.preamp) || 0
     bands.value = data.bands
     frequencies.value = data.frequencies || DEFAULT_FREQS

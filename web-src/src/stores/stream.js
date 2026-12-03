@@ -1,53 +1,39 @@
-import { defineStore } from 'pinia'
 import audio from '@/lib/Audio'
+import { defineStore } from 'pinia'
 
 // Single source of truth for the browser HTTP stream, shared by every control
 // (top "Outputs" page, bottom-right player menu) so they stay in sync and only
-// one stream can ever be playing.
+// One stream can ever be playing.
 export const useStreamStore = defineStore('StreamStore', {
   actions: {
     applyVolume() {
       audio.setVolume(this.volume / 100)
     },
+    bind(element) {
+      const on = (event, handler) =>
+        element.addEventListener(event, () => audio.audio === element && handler())
+      on('waiting', () => this.setState(false, true))
+      on('playing', () => this.setState(true, false))
+      on('ended', () => this.setState(false, false))
+      on('error', () => this.stop())
+    },
+    setState(playing, loading) {
+      this.playing = playing
+      this.loading = loading
+    },
     start() {
-      this.loading = true
-      this.playing = false
+      this.setState(false, true)
       audio.play('/stream.mp3')
       this.applyVolume()
-      const element = audio.audio
-      if (!element) {
-        this.loading = false
-        return
+      if (audio.audio) {
+        this.bind(audio.audio)
+      } else {
+        this.setState(false, false)
       }
-      const isCurrent = () => audio.audio === element
-      element.addEventListener('waiting', () => {
-        if (isCurrent()) {
-          this.playing = false
-          this.loading = true
-        }
-      })
-      element.addEventListener('playing', () => {
-        if (isCurrent()) {
-          this.playing = true
-          this.loading = false
-        }
-      })
-      element.addEventListener('ended', () => {
-        if (isCurrent()) {
-          this.playing = false
-          this.loading = false
-        }
-      })
-      element.addEventListener('error', () => {
-        if (isCurrent()) {
-          this.stop()
-        }
-      })
     },
     stop() {
       audio.stop()
-      this.playing = false
-      this.loading = false
+      this.setState(false, false)
     },
     toggle() {
       if (this.playing || this.loading) {
