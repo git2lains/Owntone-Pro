@@ -23,10 +23,10 @@
         </a>
       </div>
       <control-slider
-        v-model:value="streamStore.volume"
+        :value="streamStore.volume"
         :disabled="!streamStore.playing"
         :max="100"
-        @change="streamStore.applyVolume"
+        @update:value="streamStore.setVolume"
       />
     </div>
   </div>

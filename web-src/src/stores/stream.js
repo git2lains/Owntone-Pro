@@ -1,9 +1,45 @@
 import audio from '@/lib/Audio'
 import { defineStore } from 'pinia'
 
+const STORAGE_STREAM_VOLUME = 'owntone_pro_stream_volume'
+const DEFAULT_VOLUME = 30
+const TAB_ID = Math.random().toString(36).slice(2)
+
+const readSavedVolume = () => {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_STREAM_VOLUME)
+    if (raw === null) {
+      return DEFAULT_VOLUME
+    }
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100) {
+      return parsed
+    }
+    return DEFAULT_VOLUME
+  } catch {
+    return DEFAULT_VOLUME
+  }
+}
+
+const saveVolume = (value) => {
+  try {
+    window.localStorage.setItem(STORAGE_STREAM_VOLUME, String(value))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const createChannel = () => {
+  if (typeof BroadcastChannel === 'undefined') {
+    return null
+  }
+  return new BroadcastChannel('owntone_pro_stream')
+}
+
+const channel = createChannel()
+
 // Single source of truth for the browser HTTP stream, shared by every control
-// (top "Outputs" page, bottom-right player menu) so they stay in sync and only
-// One stream can ever be playing.
+// (top "Outputs" page, bottom-right player menu) and coordinated across tabs.
 export const useStreamStore = defineStore('StreamStore', {
   actions: {
     applyVolume() {
@@ -17,11 +53,31 @@ export const useStreamStore = defineStore('StreamStore', {
       on('ended', () => this.setState(false, false))
       on('error', () => this.stop())
     },
+    ensureChannelListener() {
+      if (!channel || this.listening) {
+        return
+      }
+      this.listening = true
+      channel.onmessage = (event) => {
+        const msg = event.data
+        if (msg?.type === 'start' && msg.tabId !== TAB_ID && (this.playing || this.loading)) {
+          this.stop()
+        }
+      }
+    },
     setState(playing, loading) {
       this.playing = playing
       this.loading = loading
     },
+    setVolume(value) {
+      const clamped = Math.max(0, Math.min(100, Number(value) || 0))
+      this.volume = clamped
+      saveVolume(clamped)
+      this.applyVolume()
+    },
     start() {
+      this.ensureChannelListener()
+      channel?.postMessage({ tabId: TAB_ID, type: 'start' })
       this.setState(false, true)
       audio.play('/stream.mp3')
       this.applyVolume()
@@ -43,5 +99,10 @@ export const useStreamStore = defineStore('StreamStore', {
       }
     }
   },
-  state: () => ({ loading: false, playing: false, volume: 10 })
+  state: () => ({
+    listening: false,
+    loading: false,
+    playing: false,
+    volume: readSavedVolume()
+  })
 })

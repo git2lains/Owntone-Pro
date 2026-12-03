@@ -22,9 +22,10 @@ import ControlSlider from '@/components/ControlSlider.vue'
 import player from '@/api/player'
 import { usePlayerStore } from '@/stores/player'
 
-const playerStore = usePlayerStore()
+const DEFAULT_UNMUTE_VOLUME = 50
 
-const volume = ref(0)
+const playerStore = usePlayerStore()
+const lastVolume = ref(playerStore.volume || DEFAULT_UNMUTE_VOLUME)
 
 const icon = computed(
   () => (playerStore.isMuted && 'volume-off') || 'volume-high'
@@ -33,10 +34,11 @@ const icon = computed(
 watch(
   () => playerStore.volume,
   (newVolume) => {
-    if (!playerStore.isMuted) {
-      volume.value = newVolume
+    if (newVolume > 0) {
+      lastVolume.value = newVolume
     }
-  }
+  },
+  { immediate: true }
 )
 
 const changeVolume = () => {
@@ -44,7 +46,11 @@ const changeVolume = () => {
 }
 
 const toggle = () => {
-  playerStore.isMuted = (playerStore.isMuted && volume.value) || 0
+  let targetVolume = 0
+  if (playerStore.isMuted) {
+    targetVolume = lastVolume.value || DEFAULT_UNMUTE_VOLUME
+  }
+  playerStore.volume = targetVolume
   changeVolume()
 }
 </script>

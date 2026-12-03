@@ -40,14 +40,23 @@ Reserves full compatibility with embedded audio tags while adding comprehensive 
 
 ---
 
-### 5. 10-Band Graphic Equalizer (`均衡器`)
-A server-side equalizer (`src/equalizer.c`) is applied to the player's PCM right before it reaches the outputs, so **AirPlay speakers and the browser HTTP stream share one EQ** and changes are heard live (no track restart):
-- 10 peaking bands (31 Hz - 16 kHz, ±12 dB) plus a ±12 dB preamp, with presets (Pop, Dance, Blues, Classical, Jazz, Ballad, Electronic, Rock, Country, Vocal, Custom). Double-click a band to zero it.
-- Settings persist in `/var/cache/owntone/equalizer.json`; the bypass path is zero-cost when disabled.
-- New **Equalizer** entry in the top navigation (`/equalizer`).
+### 5. 10-Band Graphic Equalizer & DSP Effects (`均衡器`)
+A server-side equalizer and audio DSP engine (`src/equalizer.c`) processes the player's PCM output right before it reaches the outputs, so **AirPlay 1/2 speakers and the browser HTTP stream share the same EQ/effects in real time** (using click-free Transposed Direct Form II filters, 16/24/32-bit PCM support, and soft-knee limiting):
+- **10-Band Graphic EQ**: 31 Hz – 16 kHz (`±12 dB`) with 11 presets (`Off`, `Pop`, `Dance`, `Blues`, `Classical`, `Jazz`, `Ballad`, `Electronic`, `Rock`, `Country`, `Vocal`, plus `Custom`) and `±12 dB` preamp. Double-click any band or preamp slider to reset it to `0`.
+- **6 Audio Enhancement Controls**:
+  - **Clarity (`高保真度`, 0–100%)**: High-shelf treble boost (6.5 kHz) with gentle odd-harmonic excitation.
+  - **Bass Boost (`超重低音`, 0–100%)**: Low-shelf sub-bass boost (85 Hz).
+  - **Reverb (`混响强度`, 0–100%)**: Lightweight stereo Schroeder reverb network (4 parallel combs + 2 all-pass filters).
+  - **Dynamic Boost (`动态推进`, 0–100%)**: Envelope-tracked dynamic loudness boost and soft compression.
+  - **Surround (`环绕强度`, 0–100%)**: Stereo Mid-Side soundstage widening with energy normalization.
+  - **Balance (`声道平衡`, -100 to +100)**: Left/right channel balance (double-click to center).
+- Settings persist in `/var/cache/owntone/equalizer.json` (with fallback to `CONFDIR/equalizer.json`); zero-cost bypass when disabled.
+- New **Equalizer** entry in the top navigation bar (`/equalizer`).
 
-### 6. Unified Output Controls
-The browser HTTP stream now has a single shared state (`stores/stream.js`): the top **Outputs** page and the bottom-right player menu stay in sync, and starting the stream always stops any previous one, so the sound can no longer be doubled.
+### 6. Unified Output Controls (`输出同步与防叠音`)
+- **Single Shared HTTP Stream State (`stores/stream.js`)**: Both the top **Outputs** page (`/outputs`) and the bottom-right output menu share one Pinia stream store and `AudioContext` instance, keeping play/loading status and volume sliders synchronized (with `localStorage` volume persistence).
+- **Zero Audio Doubling**: Starting the browser stream tears down any existing stream and uses `BroadcastChannel` to stop streams in other open tabs.
+- **Synced Main Volume Mute**: Fixed mute toggling in `ControlMainVolume.vue` so mute/unmute properly restores the previous volume level across both output panels.
 ---
 
 ## 🔌 Extended JSON API
@@ -68,8 +77,8 @@ The browser HTTP stream now has a single shared state (`stores/stream.js`): the 
 ---
 
 ### Equalizer Endpoints
-- `GET /api/equalizer` - `{ enabled, preamp, bands: [10 dB values], frequencies: [10 Hz values] }`
-- `PUT /api/equalizer` - body accepts any of `enabled`, `preamp`, `bands` (array of 10); persisted immediately.
+- **`GET /api/equalizer`**: Returns `{ enabled, preamp, bands: [10], frequencies: [10], clarity, bass_boost, reverb, dynamic_boost, surround, balance }`.
+- **`PUT /api/equalizer`**: Accepts any subset of `{ enabled, preamp, bands, clarity, bass_boost, reverb, dynamic_boost, surround, balance }`, applies immediately without resetting active filter state, and persists to disk.
 ---
 
 ## 🛠️ Build & Docker Deployment

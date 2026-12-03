@@ -227,8 +227,17 @@
     },
     "equalizer": {
       "bands": "十段图示均衡器",
-      "enabled": "已开启",
-      "info": "对所有输出（AirPlay 与 HTTP 流）同时生效。",
+      "disabled": "已关闭 均衡音效",
+      "effects": {
+        "balance": "声道平衡",
+        "bass-boost": "超重低音",
+        "clarity": "高保真度",
+        "dynamic-boost": "动态推进",
+        "reverb": "混响强度",
+        "surround": "环绕强度"
+      },
+      "enabled": "已开启 均衡音效",
+      "info": "对所有输出（AirPlay 与 HTTP 流）同时实时生效。",
       "preamp": "前级增益",
       "presets": {
         "ballad": "慢歌",

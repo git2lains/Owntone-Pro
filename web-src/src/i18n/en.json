@@ -220,7 +220,6 @@
         "albums": "Albums",
         "artists": "Artists",
         "composers": "Composers",
-    "equalizer": "Equalizer",
         "genres": "Genres",
         "history": "History",
         "spotify": "Spotify"
@@ -228,8 +227,17 @@
     },
     "equalizer": {
       "bands": "10-band graphic equalizer",
-      "enabled": "Enabled",
-      "info": "Applies to all outputs (AirPlay and HTTP stream).",
+      "disabled": "Equalizer disabled",
+      "effects": {
+        "balance": "Balance",
+        "bass-boost": "Bass Boost",
+        "clarity": "Clarity",
+        "dynamic-boost": "Dynamic",
+        "reverb": "Reverb",
+        "surround": "Surround"
+      },
+      "enabled": "Equalizer enabled",
+      "info": "Applies to all outputs (AirPlay and HTTP stream) in real time.",
       "preamp": "Preamp",
       "presets": {
         "ballad": "Ballad",

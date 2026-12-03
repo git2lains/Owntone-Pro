@@ -48,9 +48,9 @@ const icon = computed(() => {
 })
 
 watch(
-  () => props.output,
-  (newOutput) => {
-    volume.value = newOutput.volume
+  () => props.output.volume,
+  (newVolume) => {
+    volume.value = newVolume
   }
 )
 
