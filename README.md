@@ -24,7 +24,7 @@ Legacy and rarely used subsystems have been stripped from both the C daemon and 
 - **Web Settings Quality Switch (`/settings/webinterface`)**:
   - **Lossy (default)**: Streams `192k Opus` on Chromium/Firefox/Android/Windows; automatically falls back to `320k MP3` on Apple devices (iOS/iPadOS/macOS Safari) or browsers without Ogg Opus playback support.
   - **Lossless**: Streams raw `FLAC` (`/stream.flac`), automatically falling back to `320k MP3` if unsupported.
-- **Player Lossless / Lossy Status Badge (`/player`)**: Displays a live `无损 / 无損 / Lossless` or `有损 / 有損 / Lossy` pill next to the technical bitrate badge, accurately distinguishing lossless codecs (`FLAC`, `WAV`, `APE`, `AIFF`, `ALAC`, `WavPack`, `DSD`, `WMA Lossless`) from lossy codecs (`MP3`, `OGG`, `Opus`, `AAC`, `MPC`, `WMA/WMA Pro`), including codec-level inspection (`codectype`) inside `.m4a` (`alac` vs `mp4a`) and `.wma` (`wmal` vs `wma`/`wmav`) containers.
+- **Live Player Stream Spec Badge (`/player`)**: Automatically reflects the real-time effective output format, sample rate, and measured bitrate (e.g. `OPUS · 48kHz · 201kbps` or `MP3 · 44.1kHz · 320kbps` when streaming over HTTP, or `FLAC · 44.1kHz · 853kbps` for lossless FLAC / AirPlay playback) via `GET /api/streaming`.
 
 ### 2. Custom Songlists (`自定义歌单`)
 Persistent custom songlists stored in `/var/cache/owntone/songlists.json` (`src/songlists_helper.c`), keyed by track `path` so lists survive library rescans or SQLite rebuilds:
@@ -63,7 +63,7 @@ Processes server-side PCM audio in real time across AirPlay 1/2 speakers and bro
 
 | Area | Endpoint | Notes |
 | :--- | :--- | :--- |
-| **HTTP Streams** | `GET /stream.opus`<br>`GET /stream.mp3`<br>`GET /stream.flac` | Live transcoded/lossless HTTP audio streams |
+| **HTTP Streams** | `GET /stream.opus`<br>`GET /stream.mp3`<br>`GET /stream.flac`<br>`GET /api/streaming` | Live transcoded/lossless HTTP audio streams and real-time encoder bitrate/sample-rate stats |
 | **Track Codec Metadata** | `GET /api/library/tracks/:id` | Includes `codectype` (`alac`/`mp4a`/`wmal`/etc.) and `bits_per_sample` |
 | **Lyrics** | `GET /api/library/tracks/:id/lyrics[?online=1]`<br>`POST /api/library/tracks/:id/lyrics` | Returns `source`, `lyrics`, `lyrics_base64`, `matched_path`; saves or clears custom lyrics |
 | **Songlists** | `GET /api/songlists`, `POST /api/songlists`<br>`GET/PUT/DELETE /api/songlists/:id`<br>`POST /api/songlists/:id/tracks`<br>`POST /api/songlists/:id/tracks/remove` | Manage custom songlists and member tracks |

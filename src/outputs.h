@@ -404,6 +404,20 @@ outputs_name(enum output_types type);
 struct output_device *
 outputs_list(void);
 
+struct streaming_stat
+{
+  enum media_format format;
+  int sample_rate;
+  int bits_per_sample;
+  int channels;
+  int target_bitrate_kbps;
+  int current_bitrate_kbps;
+  int num_sessions;
+};
+
+int
+streaming_stats_get(struct streaming_stat *stats, int max_stats);
+
 int
 outputs_init(void);
 

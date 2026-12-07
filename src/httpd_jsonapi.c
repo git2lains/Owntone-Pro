@@ -1830,6 +1830,43 @@ jsonapi_reply_outputs(struct httpd_request *hreq)
   return HTTP_OK;
 }
 
+/*
+ * Endpoint "/api/streaming"
+ */
+static int
+jsonapi_reply_streaming(struct httpd_request *hreq)
+{
+  struct streaming_stat stats[8];
+  json_object *streams;
+  json_object *jreply;
+  int count;
+
+  count = streaming_stats_get(stats, ARRAY_SIZE(stats));
+  streams = json_object_new_array();
+
+  for (int i = 0; i < count; i++)
+    {
+      json_object *item = json_object_new_object();
+      json_object_object_add(item, "format", json_object_new_string(media_format_to_string(stats[i].format)));
+      json_object_object_add(item, "sample_rate", json_object_new_int(stats[i].sample_rate));
+      json_object_object_add(item, "bits_per_sample", json_object_new_int(stats[i].bits_per_sample));
+      json_object_object_add(item, "channels", json_object_new_int(stats[i].channels));
+      json_object_object_add(item, "target_bitrate", json_object_new_int(stats[i].target_bitrate_kbps));
+      json_object_object_add(item, "bitrate", json_object_new_int(stats[i].current_bitrate_kbps));
+      json_object_object_add(item, "sessions", json_object_new_int(stats[i].num_sessions));
+      json_object_array_add(streams, item);
+    }
+
+  jreply = json_object_new_object();
+  json_object_object_add(jreply, "streams", streams);
+
+  CHECK_ERRNO(L_WEB, evbuffer_add_printf(hreq->out_body, "%s", json_object_to_json_string(jreply)));
+
+  jparse_free(jreply);
+
+  return HTTP_OK;
+}
+
 static int
 jsonapi_reply_verification(struct httpd_request *hreq)
 {
@@ -5051,6 +5088,7 @@ static struct httpd_uri_map adm_handlers[] =
     { HTTPD_METHOD_POST,   "^/api/verification$",                          jsonapi_reply_verification },
 
     { HTTPD_METHOD_GET,    "^/api/outputs$",                               jsonapi_reply_outputs },
+    { HTTPD_METHOD_GET,    "^/api/streaming$",                             jsonapi_reply_streaming },
     { HTTPD_METHOD_PUT,    "^/api/outputs/set$",                           jsonapi_reply_outputs_set },
     { HTTPD_METHOD_POST,   "^/api/select-outputs$",                        jsonapi_reply_outputs_set }, // deprecated: use "/api/outputs/set"
     { HTTPD_METHOD_GET,    "^/api/outputs/[[:digit:]]+$",                  jsonapi_reply_outputs_get_byid },

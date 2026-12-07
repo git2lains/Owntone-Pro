@@ -130,23 +130,63 @@ export const getTrackLosslessStatus = (track, trackDetails = {}) => {
   return resolveContainerLossless(type, track, trackDetails)
 }
 
-export const getEffectiveLosslessStatus = ({
+const formatSampleRate = (hz) => {
+  const num = Number(hz)
+  if (!Number.isFinite(num) || num <= 0) {
+    return ''
+  }
+  return `${Number((num / 1000).toFixed(1))}kHz`
+}
+
+const defaultStreamSampleRate = (format) => {
+  if (format === 'opus') {
+    return 48000
+  }
+  return 44100
+}
+
+const defaultStreamBitrate = (format, track) => {
+  if (format === 'opus') {
+    return 192
+  }
+  if (format === 'mp3') {
+    return 320
+  }
+  return Number(track?.bitrate) || 0
+}
+
+const formatLiveStreamBadge = ({ liveStreams, spec, track }) => {
+  const live = (liveStreams || []).find((s) => s.format === spec.format)
+  const sr = live?.sample_rate || defaultStreamSampleRate(spec.format)
+  let kbps = Number(live?.bitrate) || Number(live?.target_bitrate) || 0
+  if (!kbps) {
+    kbps = defaultStreamBitrate(spec.format, track)
+  }
+  const parts = [spec.format.toUpperCase(), formatSampleRate(sr)]
+  if (kbps > 0) {
+    parts.push(`${kbps}kbps`)
+  }
+  return parts.filter(Boolean).join(' · ')
+}
+
+export const formatQualityBadge = ({
+  liveStreams = [],
   outputs = [],
   streamActive = false,
   streamQuality = 'lossy',
-  track,
-  trackDetails = {}
+  track
 }) => {
-  const sourceStatus = getTrackLosslessStatus(track, trackDetails)
-  if (!sourceStatus) {
+  if (!track?.type) {
     return ''
   }
   const hasSelectedOutput = (outputs || []).some((o) => o.selected)
   if (streamActive && !hasSelectedOutput) {
     const spec = resolveStreamSpec(streamQuality)
-    if (spec.format !== 'flac') {
-      return 'lossy'
-    }
+    return formatLiveStreamBadge({ liveStreams, spec, track })
   }
-  return sourceStatus
+  const parts = [String(track.type).toUpperCase(), formatSampleRate(track.samplerate)]
+  if (Number(track.bitrate) > 0) {
+    parts.push(`${track.bitrate}kbps`)
+  }
+  return parts.filter(Boolean).join(' · ')
 }

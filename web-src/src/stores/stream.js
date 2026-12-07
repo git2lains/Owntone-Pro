@@ -1,5 +1,6 @@
 import audio from '@/lib/Audio'
 import { defineStore } from 'pinia'
+import outputsApi from '@/api/outputs'
 import { resolveStreamSpec } from '@/lib/AudioQuality'
 import { useUIStore } from '@/stores/ui'
 
@@ -67,6 +68,14 @@ export const useStreamStore = defineStore('StreamStore', {
         }
       }
     },
+    async fetchStats() {
+      try {
+        const data = await outputsApi.streaming()
+        this.liveStreams = data?.streams || []
+      } catch {
+        // Ignore transient polling errors
+      }
+    },
     restart() {
       if (!this.playing && !this.loading) {
         return
@@ -98,12 +107,14 @@ export const useStreamStore = defineStore('StreamStore', {
       this.applyVolume()
       if (audio.audio) {
         this.bind(audio.audio)
+        setTimeout(() => this.fetchStats(), 350)
       } else {
         this.setState(false, false)
       }
     },
     stop() {
       audio.stop()
+      this.liveStreams = []
       this.setState(false, false)
     },
     toggle() {
@@ -118,6 +129,7 @@ export const useStreamStore = defineStore('StreamStore', {
     activeFormat: '',
     activeLabel: '',
     listening: false,
+    liveStreams: [],
     loading: false,
     playing: false,
     volume: readSavedVolume()

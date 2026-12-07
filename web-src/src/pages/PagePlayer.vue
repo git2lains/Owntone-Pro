@@ -31,7 +31,6 @@
             />
             <div class="tags is-centered mb-2">
               <span v-if="qualityBadge" class="tag is-rounded is-light is-small" v-text="qualityBadge" />
-              <span v-if="losslessStatus" class="tag is-rounded is-small" :class="losslessTagClass" v-text="$t(`player.quality.${losslessStatus}`)" />
               <span v-if="activeOutputBadge" class="tag is-rounded is-success is-light is-small" v-text="activeOutputBadge" />
             </div>
             <p
@@ -124,8 +123,8 @@ import ControlImage from '@/components/ControlImage.vue'
 import ControlSlider from '@/components/ControlSlider.vue'
 import ModalDialogQueueItem from '@/components/ModalDialogQueueItem.vue'
 import PaneLyrics from '@/components/PaneLyrics.vue'
+import { formatQualityBadge } from '@/lib/AudioQuality'
 import formatters from '@/lib/Formatters'
-import { getEffectiveLosslessStatus } from '@/lib/AudioQuality'
 import player from '@/api/player'
 import { useI18n } from 'vue-i18n'
 import { useOutputsStore } from '@/stores/outputs'
@@ -137,6 +136,7 @@ import { useStreamStore } from '@/stores/stream'
 import { useUIStore } from '@/stores/ui'
 
 const INTERVAL = 1000
+const STATS_INTERVAL_MS = 2000
 const TICK_MS = 250
 
 const outputsStore = useOutputsStore()
@@ -154,48 +154,20 @@ const draggedSec = ref(0)
 const nowClock = ref(performance.now())
 const selectedItem = ref({})
 const showDetailsModal = ref(false)
+const statsIntervalId = ref(0)
 
 const track = computed(() => queueStore.current)
 const isLive = computed(() => track.value.length_ms === 0)
-const losslessStatus = computed(() =>
-  getEffectiveLosslessStatus({
+
+const qualityBadge = computed(() =>
+  formatQualityBadge({
+    liveStreams: streamStore.liveStreams,
     outputs: outputsStore.outputs,
     streamActive: streamStore.playing || streamStore.loading,
     streamQuality: uiStore.streamQuality,
-    track: track.value,
-    trackDetails: playerStore.trackDetails
+    track: track.value
   })
 )
-const losslessTagClass = computed(() => {
-  if (losslessStatus.value === 'lossless') {
-    return 'is-info is-light'
-  }
-  return 'is-warning is-light'
-})
-
-watch(
-  () => track.value.track_id,
-  (id) => {
-    if (id && id !== playerStore.trackDetailsId) {
-      playerStore.loadTrackDetails(id)
-    }
-  },
-  { immediate: true }
-)
-
-const qualityBadge = computed(() => {
-  if (!track.value.type) {
-    return ''
-  }
-  const parts = [String(track.value.type).toUpperCase()]
-  if (track.value.samplerate) {
-    parts.push(`${(track.value.samplerate / 1000).toFixed(1)}kHz`)
-  }
-  if (track.value.bitrate) {
-    parts.push(`${track.value.bitrate}kbps`)
-  }
-  return parts.join(' · ')
-})
 
 const activeOutputBadge = computed(() => {
   const selected = (outputsStore.outputs || []).filter((o) => o.selected)
@@ -279,6 +251,16 @@ const seek = () => {
   isDragged.value = false
 }
 
+watch(
+  () => [streamStore.playing, playerStore.isPlaying, uiStore.streamQuality],
+  ([streaming]) => {
+    if (streaming) {
+      streamStore.fetchStats()
+    }
+  },
+  { immediate: true }
+)
+
 onMounted(() => {
   nowClock.value = performance.now()
   intervalId.value = window.setInterval(() => {
@@ -286,12 +268,21 @@ onMounted(() => {
       nowClock.value = performance.now()
     }
   }, TICK_MS)
+  statsIntervalId.value = window.setInterval(() => {
+    if ((streamStore.playing || streamStore.loading) && playerStore.isPlaying) {
+      streamStore.fetchStats()
+    }
+  }, STATS_INTERVAL_MS)
 })
 
 onUnmounted(() => {
   if (intervalId.value > 0) {
     window.clearInterval(intervalId.value)
     intervalId.value = 0
+  }
+  if (statsIntervalId.value > 0) {
+    window.clearInterval(statsIntervalId.value)
+    statsIntervalId.value = 0
   }
   if (uiStore.playerFullscreen) {
     uiStore.exitPlayerFullscreen()

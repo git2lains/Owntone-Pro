@@ -73,6 +73,10 @@ struct streaming_wanted
   uint8_t *header_data;
   size_t header_size;
 
+  uint64_t rate_window_start_ms;
+  uint64_t rate_window_bytes;
+  int current_bitrate_kbps;
+
   struct evbuffer *audio_in;
   struct evbuffer *audio_out;
   struct encode_ctx *xcode_ctx;
@@ -257,6 +261,7 @@ wanted_new(enum media_format format, struct media_quality quality)
   w->quality = quality;
   w->pcm_quality = quality;
   w->pcm_quality.bit_rate = 0;
+  w->current_bitrate_kbps = quality.bit_rate / 1000;
   w->nb_samples = transcode_encode_query(w->xcode_ctx, "samples_per_frame");
   if (w->nb_samples <= 0)
     w->nb_samples = 1024;
@@ -478,12 +483,54 @@ encode_buffer(struct streaming_wanted *w, uint8_t *buf, size_t bufsize)
   return -1;
 }
 
+static uint64_t
+monotonic_ms(void)
+{
+  struct timespec ts;
+
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+    return 0;
+
+  return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+static void
+update_bitrate_window(struct streaming_wanted *w, bool has_audio, size_t encoded_bytes)
+{
+  uint64_t now_ms;
+  uint64_t elapsed_ms;
+
+  if (!has_audio)
+    {
+      w->rate_window_start_ms = 0;
+      w->rate_window_bytes = 0;
+      return;
+    }
+
+  if (encoded_bytes == 0)
+    return;
+
+  now_ms = monotonic_ms();
+  if (w->rate_window_start_ms == 0)
+    w->rate_window_start_ms = now_ms;
+
+  w->rate_window_bytes += encoded_bytes;
+  if (now_ms > w->rate_window_start_ms && (now_ms - w->rate_window_start_ms) >= 1000)
+    {
+      elapsed_ms = now_ms - w->rate_window_start_ms;
+      w->current_bitrate_kbps = (int)((w->rate_window_bytes * 8ULL) / elapsed_ms);
+      w->rate_window_start_ms = now_ms;
+      w->rate_window_bytes = 0;
+    }
+}
+
 static void
 encode_and_write(int *failed_pipe_readfd, struct streaming_wanted *w, struct output_buffer *obuf)
 {
   uint8_t *buf;
   size_t bufsize;
   size_t len;
+  bool has_audio;
   int ret;
   int i;
 
@@ -497,6 +544,8 @@ encode_and_write(int *failed_pipe_readfd, struct streaming_wanted *w, struct out
       buf = obuf->data[i].buffer;
       bufsize = obuf->data[i].bufsize;
     }
+
+  has_audio = (buf != NULL && bufsize > 0);
 
   // If encoding fails we should kill the sessions, which for thread safety
   // and to avoid deadlocks has to be done later with player_streaming_deregister()
@@ -513,6 +562,7 @@ encode_and_write(int *failed_pipe_readfd, struct streaming_wanted *w, struct out
     }
 
   len = evbuffer_get_length(w->audio_out);
+  update_bitrate_window(w, has_audio, len);
   if (len == 0)
     {
       return;
@@ -721,6 +771,35 @@ streaming_stop(struct output_device *device, int callback_id)
  error:
   pthread_mutex_unlock(&streaming_wanted_lck);
   return -1;
+}
+
+int
+streaming_stats_get(struct streaming_stat *stats, int max_stats)
+{
+  struct streaming_wanted *w;
+  int count = 0;
+
+  if (!stats || max_stats <= 0)
+    return 0;
+
+  pthread_mutex_lock(&streaming_wanted_lck);
+  for (w = streaming.wanted; w && count < max_stats; w = w->next)
+    {
+      if (w->num_sessions <= 0)
+	continue;
+
+      stats[count].format = w->format;
+      stats[count].sample_rate = w->quality.sample_rate;
+      stats[count].bits_per_sample = w->quality.bits_per_sample;
+      stats[count].channels = w->quality.channels;
+      stats[count].target_bitrate_kbps = w->quality.bit_rate / 1000;
+      stats[count].current_bitrate_kbps = w->current_bitrate_kbps;
+      stats[count].num_sessions = w->num_sessions;
+      count++;
+    }
+  pthread_mutex_unlock(&streaming_wanted_lck);
+
+  return count;
 }
 
 static int
