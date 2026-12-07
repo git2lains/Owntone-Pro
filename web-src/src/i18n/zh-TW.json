@@ -337,6 +337,10 @@
       "skip-forward": "播放下一首",
       "stop": "停止",
       "toggle-lyrics": "顯示/隱藏歌詞"
+    },
+    "quality": {
+      "lossless": "無損",
+      "lossy": "有損"
     }
   },
   "playlist": {
@@ -382,6 +386,21 @@
     "request-failed": "請求失敗 (狀態：{status} {cause} {url})"
   },
   "settings": {
+    "playback": {
+      "auto-online-lyrics": "本地無歌詞時自動在線匹配並緩存（網易雲 / LRCLIB）",
+      "click-mode": "列表點擊歌曲默認行為",
+      "click-mode-help": "「單曲插播」會在播放列表當前位置後插入並立即播放該曲，播完繼續原列表；隊列為空時自動載入整頁列表。",
+      "click-mode-insert": "單曲插播（QQ音樂模式，保留原播放列表）",
+      "click-mode-replace": "替換列表（載入當前列表並順序連播）",
+      "mini-bar-lyrics": "底部播放欄顯示實時單行歌詞",
+      "stream-quality": "網頁端音訊流音質",
+      "stream-quality-help-lossless": "無損模式將推送 FLAC 無損流（/stream.flac）；若瀏覽器不支持 FLAC 則自動回退 320kbps MP3。",
+      "stream-quality-help-mp3": "當前裝置（蘋果 / Safari 或不支持 Ogg Opus 的瀏覽器）已自動回退為 320kbps MP3（/stream.mp3）。",
+      "stream-quality-help-opus": "有損模式優先推送 192kbps Opus（/stream.opus），蘋果 / Safari 裝置自動回退為 320kbps MP3。",
+      "stream-quality-lossless": "無損（FLAC）",
+      "stream-quality-lossy": "有損（192k Opus，蘋果裝置回退 320k MP3）",
+      "title": "播放與歌詞體驗"
+    },
     "appearance": {
       "auto": "自動",
       "dark": "深色",

@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 const STORAGE_CLICK_MODE = 'owntone_pro_click_play_mode'
 const STORAGE_MINI_LYRICS = 'owntone_pro_mini_bar_lyrics'
 const STORAGE_AUTO_ONLINE_LYRICS = 'owntone_pro_auto_online_lyrics'
+const STORAGE_STREAM_QUALITY = 'owntone_pro_stream_quality'
 
 const readBool = (key, fallback) => {
   try {
@@ -106,6 +107,14 @@ export const useUIStore = defineStore('UIStore', {
       this.playerFullscreen = Boolean(active)
       syncBodyFullscreenClass(this.playerFullscreen)
     },
+    setStreamQuality(mode) {
+      if (mode === 'lossless') {
+        this.streamQuality = 'lossless'
+      } else {
+        this.streamQuality = 'lossy'
+      }
+      writeStorage(STORAGE_STREAM_QUALITY, this.streamQuality)
+    },
     toggleBurgerMenu() {
       this.showPlayerMenu = false
       this.showBurgerMenu = !this.showBurgerMenu
@@ -141,6 +150,7 @@ export const useUIStore = defineStore('UIStore', {
     playerFullscreen: false,
     showBurgerMenu: false,
     showPlayerMenu: false,
-    showUpdateDialog: false
+    showUpdateDialog: false,
+    streamQuality: readStr(STORAGE_STREAM_QUALITY, 'lossy')
   })
 })

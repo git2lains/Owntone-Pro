@@ -30,16 +30,9 @@
               v-text="track.album"
             />
             <div class="tags is-centered mb-2">
-              <span
-                v-if="qualityBadge"
-                class="tag is-rounded is-light is-small"
-                v-text="qualityBadge"
-              />
-              <span
-                v-if="activeOutputBadge"
-                class="tag is-rounded is-success is-light is-small"
-                v-text="activeOutputBadge"
-              />
+              <span v-if="qualityBadge" class="tag is-rounded is-light is-small" v-text="qualityBadge" />
+              <span v-if="losslessStatus" class="tag is-rounded is-small" :class="losslessTagClass" v-text="$t(`player.quality.${losslessStatus}`)" />
+              <span v-if="activeOutputBadge" class="tag is-rounded is-success is-light is-small" v-text="activeOutputBadge" />
             </div>
             <p
               v-if="settingsStore.showFilepathNowPlaying"
@@ -126,12 +119,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ControlImage from '@/components/ControlImage.vue'
 import ControlSlider from '@/components/ControlSlider.vue'
 import ModalDialogQueueItem from '@/components/ModalDialogQueueItem.vue'
 import PaneLyrics from '@/components/PaneLyrics.vue'
 import formatters from '@/lib/Formatters'
+import { getTrackLosslessStatus } from '@/lib/AudioQuality'
 import player from '@/api/player'
 import { useI18n } from 'vue-i18n'
 import { useOutputsStore } from '@/stores/outputs'
@@ -161,6 +155,25 @@ const showDetailsModal = ref(false)
 
 const track = computed(() => queueStore.current)
 const isLive = computed(() => track.value.length_ms === 0)
+const losslessStatus = computed(() =>
+  getTrackLosslessStatus(track.value, playerStore.trackDetails)
+)
+const losslessTagClass = computed(() => {
+  if (losslessStatus.value === 'lossless') {
+    return 'is-info is-light'
+  }
+  return 'is-warning is-light'
+})
+
+watch(
+  () => track.value.track_id,
+  (id) => {
+    if (id && id !== playerStore.trackDetailsId) {
+      playerStore.loadTrackDetails(id)
+    }
+  },
+  { immediate: true }
+)
 
 const qualityBadge = computed(() => {
   if (!track.value.type) {

@@ -291,6 +291,20 @@ init_settings(struct settings_ctx *settings, enum transcode_profile profile, str
 	settings->sample_format = AV_SAMPLE_FMT_S16; // Only libopus support
 	break;
 
+      case XCODE_OGG_OPUS:
+	settings->encode_audio = true;
+	settings->format = "opus";
+	settings->audio_codec = AV_CODEC_ID_OPUS;
+	settings->sample_format = AV_SAMPLE_FMT_S16; // Only libopus support
+	break;
+
+      case XCODE_FLAC:
+	settings->encode_audio = true;
+	settings->format = "flac";
+	settings->audio_codec = AV_CODEC_ID_FLAC;
+	settings->sample_format = AV_SAMPLE_FMT_S16;
+	break;
+
       case XCODE_ALAC:
 	settings->encode_audio = true;
 	settings->format = "data"; // Means we get the raw packet from the encoder, no muxing
@@ -633,7 +647,12 @@ stream_add(struct encode_ctx *ctx, struct stream_ctx *s, enum AVCodecID codec_id
       return -1;
     }
 
-  encoder = avcodec_find_encoder(codec_id);
+  if (codec_id == AV_CODEC_ID_OPUS)
+    encoder = avcodec_find_encoder_by_name("libopus");
+  else
+    encoder = NULL;
+  if (!encoder)
+    encoder = avcodec_find_encoder(codec_id);
   if (!encoder)
     {
       DPRINTF(E_LOG, L_XCODE, "Necessary encoder (%s) not found\n", codec_desc->name);
@@ -1580,6 +1599,16 @@ open_output(struct encode_ctx *ctx, struct transcode_evbuf_io *evbuf_io, struct 
 	}
     }
 
+  if (strcmp(ctx->settings.format, "opus") == 0)
+    {
+      av_dict_set(&options, "page_duration", "40000", 0);
+      ctx->ofmt_ctx->flags |= AVFMT_FLAG_FLUSH_PACKETS;
+    }
+  else if (strcmp(ctx->settings.format, "flac") == 0)
+    {
+      ctx->ofmt_ctx->flags |= AVFMT_FLAG_FLUSH_PACKETS;
+    }
+
   ret = avformat_init_output(ctx->ofmt_ctx, &options);
   if (ret < 0)
     {
@@ -2347,6 +2376,21 @@ transcode_encode(struct evbuffer *evbuf, struct encode_ctx *ctx, transcode_frame
 }
 
 int
+transcode_encode_header(struct encode_ctx *ctx, struct evbuffer *evbuf)
+{
+  size_t len;
+
+  if (!ctx || !ctx->obuf || !evbuf)
+    return 0;
+
+  len = evbuffer_get_length(ctx->obuf);
+  if (len > 0)
+    evbuffer_add_buffer(evbuf, ctx->obuf);
+
+  return (int)len;
+}
+
+int
 transcode(struct evbuffer *evbuf, int *icy_timer, struct transcode_ctx *ctx, int want_bytes)
 {
   size_t start_length;
@@ -2575,8 +2619,11 @@ transcode_encode_query(struct encode_ctx *ctx, const char *query)
     }
   else if (strcmp(query, "samples_per_frame") == 0)
     {
-      if (ctx->audio_stream.stream)
+      if (ctx->audio_stream.codec && ctx->audio_stream.codec->frame_size > 0)
+	return ctx->audio_stream.codec->frame_size;
+      if (ctx->audio_stream.stream && ctx->audio_stream.stream->codecpar->frame_size > 0)
 	return ctx->audio_stream.stream->codecpar->frame_size;
+      return 1024;
     }
   else if (strcmp(query, "estimated_size") == 0)
     {

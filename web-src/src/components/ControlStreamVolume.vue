@@ -14,11 +14,15 @@
     </div>
     <div class="media-content is-align-items-center">
       <div
-        class="is-flex"
+        class="is-flex is-align-items-center"
         :class="{ 'has-text-grey-light': !streamStore.playing }"
       >
         <div class="is-size-7 is-uppercase" v-text="$t('navigation.stream')" />
-        <a href="stream.mp3" class="ml-2" target="_blank">
+        <span
+          class="tag is-rounded is-light is-small ml-2"
+          v-text="streamSpec.label"
+        />
+        <a :href="streamHref" class="ml-2" target="_blank">
           <mdicon class="icon is-small" name="open-in-new" />
         </a>
       </div>
@@ -34,7 +38,14 @@
 
 <script setup>
 import ControlSlider from '@/components/ControlSlider.vue'
+import { computed } from 'vue'
+import { resolveStreamSpec } from '@/lib/AudioQuality'
 import { useStreamStore } from '@/stores/stream'
+import { useUIStore } from '@/stores/ui'
 
 const streamStore = useStreamStore()
+const uiStore = useUIStore()
+
+const streamSpec = computed(() => resolveStreamSpec(uiStore.streamQuality))
+const streamHref = computed(() => streamSpec.value.url.replace(/^\//u, ''))
 </script>

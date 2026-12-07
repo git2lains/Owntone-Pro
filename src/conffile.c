@@ -291,7 +291,7 @@ static cfg_opt_t sec_mpd[] =
 static cfg_opt_t sec_streaming[] =
   {
     CFG_INT("sample_rate", 44100, CFGF_NONE),
-    CFG_INT("bit_rate", 192, CFGF_NONE),
+    CFG_INT("bit_rate", 320, CFGF_NONE),
     CFG_INT("icy_metaint", 16384, CFGF_NONE),
     // Hidden options
     CFG_BOOL("exclusive", cfg_false, CFGF_NONE),

@@ -327,9 +327,11 @@ track_to_json(struct db_media_file_info *dbmfi)
   safe_json_add_int_from_string(item, "seek_ms", dbmfi->seek);
 
   safe_json_add_string(item, "type", dbmfi->type);
+  safe_json_add_string(item, "codectype", dbmfi->codectype);
   safe_json_add_int_from_string(item, "samplerate", dbmfi->samplerate);
   safe_json_add_int_from_string(item, "bitrate", dbmfi->bitrate);
   safe_json_add_int_from_string(item, "channels", dbmfi->channels);
+  safe_json_add_int_from_string(item, "bits_per_sample", dbmfi->bits_per_sample);
   safe_json_add_int_from_string(item, "usermark", dbmfi->usermark);
 
   ret = safe_atoi32(dbmfi->media_kind, &intval);

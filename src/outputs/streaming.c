@@ -27,6 +27,7 @@
 #include <unistd.h>
 #include <uninorm.h>
 #include <fcntl.h>
+#include <errno.h>
 
 #include "outputs.h"
 #include "misc.h"
@@ -67,6 +68,10 @@ struct streaming_wanted
 
   enum media_format format;
   struct media_quality quality;
+  struct media_quality pcm_quality;
+
+  uint8_t *header_data;
+  size_t header_size;
 
   struct evbuffer *audio_in;
   struct evbuffer *audio_out;
@@ -133,7 +138,15 @@ encoder_setup(enum media_format format, struct media_quality *quality)
     }
 
   if (format == MEDIA_FORMAT_MP3)
-    encode_ctx = transcode_encode_setup(encode_args);
+    encode_args.profile = XCODE_MP3;
+  else if (format == MEDIA_FORMAT_OPUS)
+    encode_args.profile = XCODE_OGG_OPUS;
+  else if (format == MEDIA_FORMAT_FLAC)
+    encode_args.profile = XCODE_FLAC;
+  else
+    goto out;
+
+  encode_ctx = transcode_encode_setup(encode_args);
 
   if (!encode_ctx)
     {
@@ -200,6 +213,7 @@ wanted_free(struct streaming_wanted *w)
   transcode_encode_cleanup(&w->xcode_ctx);
   evbuffer_free(w->audio_in);
   evbuffer_free(w->audio_out);
+  free(w->header_data);
   free(w->frame_data);
   free(w);
 }
@@ -229,9 +243,23 @@ wanted_new(enum media_format format, struct media_quality quality)
   if (!w->xcode_ctx)
     goto error;
 
+  if (transcode_encode_header(w->xcode_ctx, w->audio_out) > 0)
+    {
+      w->header_size = evbuffer_get_length(w->audio_out);
+      if (w->header_size > 0)
+	{
+	  CHECK_NULL(L_STREAMING, w->header_data = malloc(w->header_size));
+	  evbuffer_remove(w->audio_out, w->header_data, w->header_size);
+	}
+    }
+
   w->format = format;
   w->quality = quality;
-  w->nb_samples = transcode_encode_query(w->xcode_ctx, "samples_per_frame"); // 1152 for mp3
+  w->pcm_quality = quality;
+  w->pcm_quality.bit_rate = 0;
+  w->nb_samples = transcode_encode_query(w->xcode_ctx, "samples_per_frame");
+  if (w->nb_samples <= 0)
+    w->nb_samples = 1024;
   w->frame_size = STOB(w->nb_samples, quality.bits_per_sample, quality.channels);
 
   CHECK_NULL(L_STREAMING, w->frame_data = malloc(w->frame_size));
@@ -282,6 +310,9 @@ wanted_add(struct streaming_wanted **wanted, enum media_format format, struct me
   struct streaming_wanted *w;
 
   w = wanted_new(format, quality);
+  if (!w)
+    return NULL;
+
   w->next = *wanted;
   *wanted = w;
 
@@ -346,6 +377,21 @@ wanted_session_add(int *audiofd, int *metadatafd, struct streaming_wanted *w)
     {
       DPRINTF(E_LOG, L_STREAMING, "Cannot add streaming session, max pipe limit reached\n");
       return -1;
+    }
+
+  if (w->header_size > 0)
+    {
+      size_t written = 0;
+      while (written < w->header_size)
+	{
+	  ssize_t n = write(w->audio[i].writefd, w->header_data + written, w->header_size - written);
+	  if (n > 0)
+	    written += n;
+	  else if (n < 0 && errno == EINTR)
+	    continue;
+	  else
+	    break;
+	}
     }
 
   w->num_sessions++;
@@ -443,7 +489,9 @@ encode_and_write(int *failed_pipe_readfd, struct streaming_wanted *w, struct out
 
   for (i = 0, buf = NULL, bufsize = 0; obuf && obuf->data[i].buffer; i++)
     {
-      if (!quality_is_equal(&obuf->data[i].quality, &w->quality))
+      if (obuf->data[i].quality.sample_rate != w->quality.sample_rate ||
+	  obuf->data[i].quality.bits_per_sample != w->quality.bits_per_sample ||
+	  obuf->data[i].quality.channels != w->quality.channels)
 	continue;
 
       buf = obuf->data[i].buffer;
@@ -620,26 +668,30 @@ static int
 streaming_start(struct output_device *device, int callback_id)
 {
   struct streaming_wanted *w;
+  struct media_quality sub_quality;
   int ret;
 
   pthread_mutex_lock(&streaming_wanted_lck);
   w = wanted_find_byformat(streaming.wanted, device->selected_format, device->quality);
   if (!w)
     w = wanted_add(&streaming.wanted, device->selected_format, device->quality);
+  if (!w)
+    goto error;
   ret = wanted_session_add(&device->audio_fd, &device->metadata_fd, w);
   if (ret < 0)
     goto error;
+  sub_quality = w->pcm_quality;
   pthread_mutex_unlock(&streaming_wanted_lck);
 
   worker_execute(metadata_startup_cb, &(device->metadata_fd), sizeof(device->metadata_fd), 0);
 
-  outputs_quality_subscribe(&device->quality);
+  outputs_quality_subscribe(&sub_quality);
 
   device->id = device->audio_fd;
   return 0;
 
  error:
-  if (w->num_sessions == 0)
+  if (w && w->num_sessions == 0)
     wanted_remove(&streaming.wanted, w);
   pthread_mutex_unlock(&streaming_wanted_lck);
   return -1;
@@ -657,7 +709,7 @@ streaming_stop(struct output_device *device, int callback_id)
   w = wanted_find_byreadfd(streaming.wanted, device->id);
   if (!w)
     goto error;
-  device->quality = w->quality;
+  device->quality = w->pcm_quality;
   wanted_session_remove(w, device->id);
   if (w->num_sessions == 0)
     wanted_remove(&streaming.wanted, w);

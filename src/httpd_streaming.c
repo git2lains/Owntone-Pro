@@ -56,7 +56,7 @@ static struct media_quality streaming_default_quality = {
   .sample_rate = 44100,
   .bits_per_sample = 16,
   .channels = 2,
-  .bit_rate = 128000,
+  .bit_rate = 320000,
 };
 
 static void
@@ -262,9 +262,30 @@ session_new(struct httpd_request *hreq, bool icy_is_requested, enum media_format
 /* -------------------------- Module implementation ------------------------- */
 
 static int
-streaming_mp3_handler(struct httpd_request *hreq)
+streaming_start_response(struct httpd_request *hreq, bool icy_is_requested, enum media_format format, struct media_quality quality, const char *content_type)
 {
   struct streaming_session *session = NULL;
+
+  session = session_new(hreq, icy_is_requested, format, quality);
+  if (!session)
+    return -1; // Error sent by caller
+
+  httpd_request_close_cb_set(hreq, conn_close_cb, session);
+
+  httpd_header_add(hreq->out_headers, "Content-Type", content_type);
+  httpd_header_add(hreq->out_headers, "Server", PACKAGE_NAME "/" VERSION);
+  httpd_header_add(hreq->out_headers, "Cache-Control", "no-cache");
+  httpd_header_add(hreq->out_headers, "Pragma", "no-cache");
+  httpd_header_add(hreq->out_headers, "Expires", "Mon, 31 Aug 2015 06:00:00 GMT");
+
+  httpd_send_reply_start(hreq, HTTP_OK, "OK");
+
+  return 0;
+}
+
+static int
+streaming_mp3_handler(struct httpd_request *hreq)
+{
   const char *name = cfg_getstr(cfg_getsec(cfg, "library"), "name");
   const char *param;
   bool icy_is_requested;
@@ -279,28 +300,50 @@ streaming_mp3_handler(struct httpd_request *hreq)
       httpd_header_add(hreq->out_headers, "icy-metaint", buf);
     }
 
-  session = session_new(hreq, icy_is_requested, MEDIA_FORMAT_MP3, streaming_default_quality);
-  if (!session)
-    return -1; // Error sent by caller
+  return streaming_start_response(hreq, icy_is_requested, MEDIA_FORMAT_MP3, streaming_default_quality, "audio/mpeg");
+}
 
-  httpd_request_close_cb_set(hreq, conn_close_cb, session);
+static int
+streaming_opus_handler(struct httpd_request *hreq)
+{
+  struct media_quality quality = {
+    .sample_rate = 48000,
+    .bits_per_sample = 16,
+    .channels = 2,
+    .bit_rate = 192000,
+  };
 
-  httpd_header_add(hreq->out_headers, "Content-Type", "audio/mpeg");
-  httpd_header_add(hreq->out_headers, "Server", PACKAGE_NAME "/" VERSION);
-  httpd_header_add(hreq->out_headers, "Cache-Control", "no-cache");
-  httpd_header_add(hreq->out_headers, "Pragma", "no-cache");
-  httpd_header_add(hreq->out_headers, "Expires", "Mon, 31 Aug 2015 06:00:00 GMT");
+  return streaming_start_response(hreq, false, MEDIA_FORMAT_OPUS, quality, "audio/ogg");
+}
 
-  httpd_send_reply_start(hreq, HTTP_OK, "OK");
+static int
+streaming_flac_handler(struct httpd_request *hreq)
+{
+  struct media_quality quality = {
+    .sample_rate = streaming_default_quality.sample_rate,
+    .bits_per_sample = 16,
+    .channels = 2,
+    .bit_rate = 0,
+  };
 
-  return 0;
+  return streaming_start_response(hreq, false, MEDIA_FORMAT_FLAC, quality, "audio/flac");
 }
 
 static struct httpd_uri_map streaming_handlers[] =
   {
     {
-      .regexp = "^/stream.mp3$",
+      .regexp = "^/stream\\.mp3$",
       .handler = streaming_mp3_handler,
+      .flags = HTTPD_HANDLER_REALTIME,
+    },
+    {
+      .regexp = "^/stream\\.opus$",
+      .handler = streaming_opus_handler,
+      .flags = HTTPD_HANDLER_REALTIME,
+    },
+    {
+      .regexp = "^/stream\\.flac$",
+      .handler = streaming_flac_handler,
       .flags = HTTPD_HANDLER_REALTIME,
     },
     {
@@ -373,7 +416,7 @@ struct httpd_module httpd_streaming =
   .name = "Streaming",
   .type = MODULE_STREAMING,
   .logdomain = L_STREAMING,
-  .fullpaths = { "/stream.mp3", NULL },
+  .fullpaths = { "/stream.mp3", "/stream.opus", "/stream.flac", NULL },
   .handlers = streaming_handlers,
   .init = streaming_init,
   .request = streaming_request,

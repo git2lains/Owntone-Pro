@@ -24,6 +24,10 @@ enum transcode_profile
   XCODE_MP3,
   // Transcodes the best audio stream to raw OPUS (no container)
   XCODE_OPUS,
+  // Transcodes the best audio stream to OPUS in an OGG container
+  XCODE_OGG_OPUS,
+  // Transcodes the best audio stream to FLAC
+  XCODE_FLAC,
   // Transcodes the best audio stream to raw ALAC (no container)
   XCODE_ALAC,
   // Transcodes the best audio stream to ALAC in a MP4 container
@@ -210,6 +214,9 @@ transcode_decode_query(struct decode_ctx *ctx, const char *query);
  */
 int
 transcode_encode_query(struct encode_ctx *ctx, const char *query);
+
+int
+transcode_encode_header(struct encode_ctx *ctx, struct evbuffer *evbuf);
 
 // Metadata
 struct http_icy_metadata *

@@ -1,5 +1,7 @@
 import audio from '@/lib/Audio'
 import { defineStore } from 'pinia'
+import { resolveStreamSpec } from '@/lib/AudioQuality'
+import { useUIStore } from '@/stores/ui'
 
 const STORAGE_STREAM_VOLUME = 'owntone_pro_stream_volume'
 const DEFAULT_VOLUME = 30
@@ -65,6 +67,13 @@ export const useStreamStore = defineStore('StreamStore', {
         }
       }
     },
+    restart() {
+      if (!this.playing && !this.loading) {
+        return
+      }
+      this.stop()
+      setTimeout(() => this.start(), 80)
+    },
     setState(playing, loading) {
       this.playing = playing
       this.loading = loading
@@ -76,10 +85,16 @@ export const useStreamStore = defineStore('StreamStore', {
       this.applyVolume()
     },
     start() {
+      const spec = resolveStreamSpec(useUIStore().streamQuality)
+      this.activeFormat = spec.format
+      this.activeLabel = spec.label
       this.ensureChannelListener()
       channel?.postMessage({ tabId: TAB_ID, type: 'start' })
+      this.startUrl(spec.url)
+    },
+    startUrl(url) {
       this.setState(false, true)
-      audio.play('/stream.mp3')
+      audio.play(url)
       this.applyVolume()
       if (audio.audio) {
         this.bind(audio.audio)
@@ -100,6 +115,8 @@ export const useStreamStore = defineStore('StreamStore', {
     }
   },
   state: () => ({
+    activeFormat: '',
+    activeLabel: '',
     listening: false,
     loading: false,
     playing: false,

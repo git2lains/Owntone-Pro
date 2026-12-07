@@ -11,6 +11,8 @@ import { useUIStore } from '@/stores/ui'
 
 const STORAGE_SHOW_LYRICS = 'owntone_pro_show_lyrics'
 const STORAGE_OFFSET_PREFIX = 'owntone_pro_lyrics_offset_'
+const trackDetailsCache = new Map()
+let detailsRequestSeq = 0
 let lyricsRequestSeq = 0
 
 const readShowLyrics = () => {
@@ -99,12 +101,39 @@ const executeLyricsLoad = async (store, trackId, forceOnline) => {
   }
 }
 
+const executeTrackDetailsLoad = async (store, trackId) => {
+  detailsRequestSeq += 1
+  const seq = detailsRequestSeq
+  try {
+    const data = await library.track(trackId)
+    trackDetailsCache.set(trackId, data)
+    if (seq === detailsRequestSeq && store.trackDetailsId === trackId) {
+      store.trackDetails = data
+    }
+  } catch {
+    if (seq === detailsRequestSeq && store.trackDetailsId === trackId) {
+      store.trackDetails = {}
+    }
+  }
+}
+
+const syncTrackDetails = async (store, trackId) => {
+  if (!trackId) {
+    store.resetTrackDetails()
+    return
+  }
+  if (trackId !== store.trackDetailsId) {
+    await store.loadTrackDetails(trackId)
+  }
+}
+
 const syncTrackLyrics = async (store) => {
   const queueStore = useQueueStore()
   if (store.item_id > 0 && !queueStore.current?.id) {
     await queueStore.initialise()
   }
   const trackId = queueStore.current?.track_id || 0
+  syncTrackDetails(store, trackId)
   if (trackId && trackId !== store.lyricsTrackId) {
     await store.loadLyrics(trackId, false)
   } else if (!trackId && store.lyricsTrackId) {
@@ -144,6 +173,18 @@ export const usePlayerStore = defineStore('PlayerStore', {
       beginLyricsLoad(this, trackId)
       await executeLyricsLoad(this, trackId, forceOnline)
     },
+    async loadTrackDetails(trackId) {
+      if (!trackId) {
+        this.resetTrackDetails()
+        return
+      }
+      this.trackDetailsId = trackId
+      if (trackDetailsCache.has(trackId)) {
+        this.trackDetails = trackDetailsCache.get(trackId)
+        return
+      }
+      await executeTrackDetailsLoad(this, trackId)
+    },
     resetLyricsState() {
       this.lyricsContent = ''
       this.lyricsLoading = false
@@ -151,6 +192,10 @@ export const usePlayerStore = defineStore('PlayerStore', {
       this.lyricsOffsetMs = 0
       this.lyricsSource = 'none'
       this.lyricsTrackId = 0
+    },
+    resetTrackDetails() {
+      this.trackDetails = {}
+      this.trackDetailsId = 0
     },
     async saveCustomLyrics(trackId, content) {
       if (!trackId) {
@@ -221,6 +266,8 @@ export const usePlayerStore = defineStore('PlayerStore', {
     showLyrics: readShowLyrics(),
     shuffle: false,
     state: 'stop',
+    trackDetails: {},
+    trackDetailsId: 0,
     volume: 0
   })
 })

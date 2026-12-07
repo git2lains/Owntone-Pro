@@ -344,6 +344,10 @@
       "skip-forward": "播放下一首",
       "stop": "停止",
       "toggle-lyrics": "显示/隐藏歌词"
+    },
+    "quality": {
+      "lossless": "无损",
+      "lossy": "有损"
     }
   },
   "playlist": {
@@ -452,6 +456,12 @@
       "click-mode-insert": "单曲插播（QQ音乐模式，保留原播放列表）",
       "click-mode-replace": "替换列表（加载当前列表并顺序连播）",
       "mini-bar-lyrics": "底部播放栏显示实时单行歌词",
+      "stream-quality": "网页端音频流音质",
+      "stream-quality-help-lossless": "无损模式将推送 FLAC 无损流（/stream.flac）；若浏览器不支持 FLAC 则自动回退 320kbps MP3。",
+      "stream-quality-help-mp3": "当前设备（苹果 / Safari 或不支持 Ogg Opus 的浏览器）已自动回退为 320kbps MP3（/stream.mp3）。",
+      "stream-quality-help-opus": "有损模式优先推送 192kbps Opus（/stream.opus），苹果 / Safari 设备自动回退为 320kbps MP3。",
+      "stream-quality-lossless": "无损（FLAC）",
+      "stream-quality-lossy": "有损（192k Opus，苹果设备回退 320k MP3）",
       "title": "播放与歌词体验"
     },
     "appearance": {

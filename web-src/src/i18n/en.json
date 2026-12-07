@@ -345,6 +345,10 @@
       "skip-forward": "Skip to next track",
       "stop": "Stop",
       "toggle-lyrics": "Toggle lyrics"
+    },
+    "quality": {
+      "lossless": "Lossless",
+      "lossy": "Lossy"
     }
   },
   "playlist": {
@@ -453,6 +457,12 @@
       "click-mode-insert": "Insert & Play (QQ Music mode, preserve queue)",
       "click-mode-replace": "Replace queue (load full list)",
       "mini-bar-lyrics": "Show live lyrics in bottom mini bar",
+      "stream-quality": "Browser audio stream quality",
+      "stream-quality-help-lossless": "Lossless mode streams raw FLAC audio (/stream.flac, or 320kbps MP3 if browser lacks FLAC support).",
+      "stream-quality-help-mp3": "Current browser (Apple/Safari or no Ogg Opus support) automatically uses 320kbps MP3 (/stream.mp3).",
+      "stream-quality-help-opus": "Lossy mode streams 192kbps Opus (/stream.opus); Apple/Safari devices automatically fall back to 320kbps MP3.",
+      "stream-quality-lossless": "Lossless (FLAC)",
+      "stream-quality-lossy": "Lossy (192k Opus / Apple 320k MP3 fallback)",
       "title": "Playback & Lyrics"
     },
     "appearance": {
