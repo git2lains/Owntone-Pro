@@ -129,3 +129,24 @@ export const getTrackLosslessStatus = (track, trackDetails = {}) => {
   }
   return resolveContainerLossless(type, track, trackDetails)
 }
+
+export const getEffectiveLosslessStatus = ({
+  outputs = [],
+  streamActive = false,
+  streamQuality = 'lossy',
+  track,
+  trackDetails = {}
+}) => {
+  const sourceStatus = getTrackLosslessStatus(track, trackDetails)
+  if (!sourceStatus) {
+    return ''
+  }
+  const hasSelectedOutput = (outputs || []).some((o) => o.selected)
+  if (streamActive && !hasSelectedOutput) {
+    const spec = resolveStreamSpec(streamQuality)
+    if (spec.format !== 'flac') {
+      return 'lossy'
+    }
+  }
+  return sourceStatus
+}

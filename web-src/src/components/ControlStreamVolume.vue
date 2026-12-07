@@ -14,14 +14,10 @@
     </div>
     <div class="media-content is-align-items-center">
       <div
-        class="is-flex is-align-items-center"
+        class="is-flex"
         :class="{ 'has-text-grey-light': !streamStore.playing }"
       >
         <div class="is-size-7 is-uppercase" v-text="$t('navigation.stream')" />
-        <span
-          class="tag is-rounded is-light is-small ml-2"
-          v-text="streamSpec.label"
-        />
         <a :href="streamHref" class="ml-2" target="_blank">
           <mdicon class="icon is-small" name="open-in-new" />
         </a>

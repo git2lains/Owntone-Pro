@@ -125,7 +125,7 @@ import ControlSlider from '@/components/ControlSlider.vue'
 import ModalDialogQueueItem from '@/components/ModalDialogQueueItem.vue'
 import PaneLyrics from '@/components/PaneLyrics.vue'
 import formatters from '@/lib/Formatters'
-import { getTrackLosslessStatus } from '@/lib/AudioQuality'
+import { getEffectiveLosslessStatus } from '@/lib/AudioQuality'
 import player from '@/api/player'
 import { useI18n } from 'vue-i18n'
 import { useOutputsStore } from '@/stores/outputs'
@@ -133,6 +133,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
 import { useSettingsStore } from '@/stores/settings'
 import { useSonglistsStore } from '@/stores/songlists'
+import { useStreamStore } from '@/stores/stream'
 import { useUIStore } from '@/stores/ui'
 
 const INTERVAL = 1000
@@ -143,6 +144,7 @@ const playerStore = usePlayerStore()
 const queueStore = useQueueStore()
 const settingsStore = useSettingsStore()
 const songlistsStore = useSonglistsStore()
+const streamStore = useStreamStore()
 const uiStore = useUIStore()
 const { t } = useI18n()
 
@@ -156,7 +158,13 @@ const showDetailsModal = ref(false)
 const track = computed(() => queueStore.current)
 const isLive = computed(() => track.value.length_ms === 0)
 const losslessStatus = computed(() =>
-  getTrackLosslessStatus(track.value, playerStore.trackDetails)
+  getEffectiveLosslessStatus({
+    outputs: outputsStore.outputs,
+    streamActive: streamStore.playing || streamStore.loading,
+    streamQuality: uiStore.streamQuality,
+    track: track.value,
+    trackDetails: playerStore.trackDetails
+  })
 )
 const losslessTagClass = computed(() => {
   if (losslessStatus.value === 'lossless') {
