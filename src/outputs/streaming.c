@@ -448,7 +448,7 @@ encode_buffer(struct streaming_wanted *w, uint8_t *buf, size_t bufsize)
   remaining_bytes = evbuffer_get_length(w->audio_in);
 
   // Read and encode from 'audio_in' in chunks of 'frame_size' bytes
-  while (remaining_bytes > w->frame_size)
+  while (remaining_bytes >= w->frame_size)
     {
       ret = evbuffer_remove(w->audio_in, w->frame_data, w->frame_size);
       if (ret != w->frame_size)

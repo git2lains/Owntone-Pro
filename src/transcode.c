@@ -802,6 +802,22 @@ packet_prepare(AVPacket *pkt, struct stream_ctx *s)
 {
   pkt->stream_index = s->stream->index;
 
+  // Raw PCM frames from transcode_frame_new() have AV_NOPTS_VALUE; synthesize
+  // monotonic timestamps so muxers (e.g. Ogg Opus page_duration) flush smoothly.
+  if (pkt->pts == AV_NOPTS_VALUE)
+    {
+      int64_t dur = pkt->duration;
+      if (dur <= 0 && s->codec && s->codec->frame_size > 0)
+	dur = s->codec->frame_size;
+      if (dur <= 0)
+	dur = 1024;
+      pkt->pts = s->prev_pts;
+      pkt->dts = pkt->pts;
+      s->prev_pts += dur;
+      av_packet_rescale_ts(pkt, s->codec->time_base, s->stream->time_base);
+      return;
+    }
+
   // This "wonderful" peace of code makes sure that the timestamp always increases,
   // even if the user seeked backwards. The muxer will not accept non-increasing
   // timestamps.
@@ -850,6 +866,8 @@ encode_write(struct encode_ctx *ctx, struct stream_ctx *s, AVFrame *filt_frame)
 	  DPRINTF(E_WARN, L_XCODE, "av_interleaved_write_frame() failed: %s\n", err2str(ret));
 	  break;
         }
+      if ((ctx->ofmt_ctx->flags & AVFMT_FLAG_FLUSH_PACKETS) && ctx->ofmt_ctx->pb)
+	avio_flush(ctx->ofmt_ctx->pb);
     }
 
   return ret;
