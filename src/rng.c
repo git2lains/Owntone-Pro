@@ -56,10 +56,13 @@ rng_rand_internal(int32_t *seed)
 void
 rng_init(struct rng_ctx *ctx)
 {
+  uint32_t raw_seed = 0;
   int32_t val;
   int i;
 
-  gcry_randomize(&ctx->seed, sizeof(ctx->seed), GCRY_STRONG_RANDOM);
+  gcry_randomize(&raw_seed, sizeof(raw_seed), GCRY_STRONG_RANDOM);
+  /* Park-Miller modulus is 0x7fffffff; valid seeds are strictly in [1, 0x7ffffffe] */
+  ctx->seed = (int32_t)((raw_seed % 0x7ffffffeu) + 1u);
 
   /* Load the shuffle array - first 8 iterations discarded */
   for (i = sizeof(ctx->iv) / sizeof(ctx->iv[0]) + 7; i >= 0; i--)
@@ -88,40 +91,31 @@ rng_rand(struct rng_ctx *ctx)
   return ctx->iy;
 }
 
-/* Integer in [min, max[ */
-/* Taken from GLib 2.0 v2.25.3, g_rand_int_range(), GPLv2+ */
+/* Integer in [min, max[ (unbiased rejection sampling over rng_rand() in [1, 0x7ffffffe]) */
 int32_t
 rng_rand_range(struct rng_ctx *ctx, int32_t min, int32_t max)
 {
-  int32_t res;
+  const uint32_t rng_span = 0x7ffffffeu;
   int32_t dist;
-  uint32_t maxvalue;
-  uint32_t leftover;
+  uint32_t udist;
+  uint32_t limit;
+  uint32_t val;
 
   dist = max - min;
 
   if (dist <= 0)
     return min;
 
-  /* maxvalue is set to the predecessor of the greatest
-   * multiple of dist less or equal 2^32. */
-  if (dist <= 0x80000000u) /* 2^31 */
-    {
-      /* maxvalue = 2^32 - 1 - (2^32 % dist) */
-      leftover = (0x80000000u % dist) * 2;
-      if (leftover >= dist)
-	leftover -= dist;
-      maxvalue = 0xffffffffu - leftover;
-    }
-  else
-    maxvalue = dist - 1;
+  udist = (uint32_t)dist;
+  if (udist > rng_span)
+    udist = rng_span;
+
+  limit = rng_span - (rng_span % udist);
   do
-    res = rng_rand(ctx);
-  while (res > maxvalue);
+    val = (uint32_t)rng_rand(ctx) - 1u;
+  while (val >= limit);
 
-  res %= dist;
-
-  return min + res;
+  return min + (int32_t)(val % udist);
 }
 
 /* Fisher-Yates shuffling algorithm

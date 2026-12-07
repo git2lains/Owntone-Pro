@@ -1,5 +1,13 @@
 <template>
-  <nav class="navbar is-fixed-bottom" :class="{ 'is-bottom': !isPlayerPage }">
+  <nav
+    class="navbar is-fixed-bottom"
+    :class="{ 'is-bottom': !isPlayerPage }"
+    @touchstart.passive="onTouchStart"
+    @touchmove.passive="onTouchMove"
+    @touchend.passive="onTouchEnd"
+    @touchcancel.passive="onTouchCancel"
+    @click.capture="onClickCapture"
+  >
     <div
       v-if="!isPlayerPage && !queueStore.isEmpty"
       class="mini-progress-track"
@@ -35,6 +43,7 @@
           :to="{ name: 'player' }"
           exact
           class="navbar-item is-justify-content-flex-start is-expanded is-clipped is-size-7 mini-track-link"
+          :style="swipeStyle"
         >
           <img
             v-if="queueStore.current.artwork_url"
@@ -119,6 +128,7 @@ import ControlPlayerRepeat from '@/components/ControlPlayerRepeat.vue'
 import ControlPlayerShuffle from '@/components/ControlPlayerShuffle.vue'
 import ControlStreamVolume from '@/components/ControlStreamVolume.vue'
 import { findActiveVerseIndex } from '@/lib/LyricsParser'
+import { useBottomSwipe } from '@/lib/BottomSwipe'
 import { useOutputsStore } from '@/stores/outputs'
 import { usePlayerStore } from '@/stores/player'
 import { useQueueStore } from '@/stores/queue'
@@ -135,6 +145,29 @@ const uiStore = useUIStore()
 
 const nowClock = ref(performance.now())
 let timerId = null
+
+const {
+  onClickCapture,
+  onTouchCancel,
+  onTouchEnd,
+  onTouchMove,
+  onTouchStart,
+  swipeOffsetX,
+  tracking
+} = useBottomSwipe(queueStore, uiStore)
+
+const swipeStyle = computed(() => {
+  if (tracking.value) {
+    return {
+      transform: `translateX(${swipeOffsetX.value}px)`,
+      transition: 'none'
+    }
+  }
+  return {
+    transform: 'translateX(0)',
+    transition: 'transform 0.2s ease'
+  }
+})
 
 const isPlayerPage = computed(() => route.name === 'player')
 

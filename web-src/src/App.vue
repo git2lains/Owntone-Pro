@@ -30,6 +30,7 @@ import ModalDialogUpdate from '@/components/ModalDialogUpdate.vue'
 import NavbarBottom from '@/components/NavbarBottom.vue'
 import NavbarTop from '@/components/NavbarTop.vue'
 import ReconnectingWebSocket from 'reconnectingwebsocket'
+import player from '@/api/player'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useI18n } from 'vue-i18n'
 import { useLibraryStore } from '@/stores/library'
@@ -156,9 +157,50 @@ const fullscreenChangeHandler = () => {
   }
 }
 
+const isEditableTarget = (target) => {
+  if (!target) {
+    return false
+  }
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true
+  }
+  return Boolean(target.isContentEditable)
+}
+
+const shouldHandleTrackKey = (event) => {
+  if (
+    event.defaultPrevented ||
+    event.repeat ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    queueStore.isEmpty ||
+    uiStore.showUpdateDialog
+  ) {
+    return false
+  }
+  if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+    return false
+  }
+  return !document.querySelector('.modal.is-active')
+}
+
 const keydownHandler = (event) => {
   if (event.key === 'Escape' && uiStore.playerFullscreen) {
     uiStore.exitPlayerFullscreen()
+    return
+  }
+  if (!shouldHandleTrackKey(event)) {
+    return
+  }
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    player.previous()
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    player.next()
   }
 }
 

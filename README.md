@@ -9,8 +9,8 @@
 ### 1. Lean & Focused Architecture
 Unused legacy subsystems have been stripped out from both the C daemon and the Vue 3 web client (reducing the compiled `owntone` binary from **5.4 MB to 1.0 MB** and significantly shrinking the frontend bundle):
 - **Compiled out of C backend**: Spotify (`librespot-c`), Chromecast, MPD, Last.fm, ALSA / PulseAudio / PipeWire local audio sinks, RSS podcast scanner, iTunes XML scanner, `.smartpl` / `.m3u` disk scanners, and podcast/audiobook classification.
-- **Removed from Vue 3 UI**: Spotify integration, Podcasts, Audiobooks, Internet Radio streams, metadata-based browsing (Albums / Artists / Composers / Genres), and legacy `.m3u` / Smart Playlists.
-- **Core Navigation**: Streamlined directly to **Files (`/files`)**, **Songlists (`/songlists`)**, **Search (`/search`)**, **Queue (`/queue`)**, **Now Playing (`/player`)**, **Outputs (`/outputs`)**, and **Settings (`/settings`)**.
+- **Removed from Vue 3 UI**: Spotify integration, Podcasts, Audiobooks, Internet Radio streams, legacy metadata browsing (Albums / Composers / Genres), and `.m3u` / Smart Playlists.
+- **Core Navigation**: Streamlined directly to **Files (`/files`)**, **Artists (`/artists`)**, **Songlists (`/songlists`)**, **Search (`/search`)**, **Queue (`/queue`)**, **Now Playing (`/player`)**, **Outputs (`/outputs`)**, **Equalizer (`/equalizer`)**, and **Settings (`/settings`)**.
 - **Uncompromised AirPlay Pipeline**: Retains full AirPlay 1/2 (RAOP lossless ALAC), Avahi mDNS discovery, FFmpeg decoding, WebSockets, JSON API, Artwork, and DAAP/DACP compatibility.
 
 ### 2. Custom Songlists (`自定义歌单`)
@@ -57,6 +57,11 @@ A server-side equalizer and audio DSP engine (`src/equalizer.c`) processes the p
 - **Single Shared HTTP Stream State (`stores/stream.js`)**: Both the top **Outputs** page (`/outputs`) and the bottom-right output menu share one Pinia stream store and `AudioContext` instance, keeping play/loading status and volume sliders synchronized (with `localStorage` volume persistence).
 - **Zero Audio Doubling**: Starting the browser stream tears down any existing stream and uses `BroadcastChannel` to stop streams in other open tabs.
 - **Synced Main Volume Mute**: Fixed mute toggling in `ControlMainVolume.vue` so mute/unmute properly restores the previous volume level across both output panels.
+
+### 7. Artists Directory & Quick Track Switching (`歌手页与快捷切歌`)
+- **QQ-Music-Style Artists View (`/artists` & `/artists/:id`)**: Auto-complete artist name search, `All / A–Z / #` index bar with Chinese Pinyin initial grouping, circular artist artwork grid, and dedicated artist track pages that automatically aggregate both solo and collaboration tracks.
+- **Quick Track Switching**: Swipe left/right on the bottom mini-player bar (mobile touch) or press `←` / `→` arrow keys (desktop, ignored inside inputs/sliders/modals) to skip to the previous/next track.
+- **Unbiased Full-Coverage Shuffle (`src/rng.c` & `src/db.c`)**: Fixed `rng_init` seed clamping, unbiased rejection sampling in `rng_rand_range`, and `queue_reshuffle(item_id)` so reshuffling always includes every remaining track in the queue (regardless of its original `pos`), guaranteeing uniform 100% track coverage per cycle.
 ---
 
 ## 🔌 Extended JSON API

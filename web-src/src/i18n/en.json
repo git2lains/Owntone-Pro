@@ -184,6 +184,14 @@
       "title": "Albums"
     },
     "artists": {
+      "all": "All",
+      "empty": "No matching artists found",
+      "filter-tracks": "Filter artist tracks...",
+      "loading": "Loading artists…",
+      "no-tracks": "No tracks found for this artist",
+      "search-placeholder": "Type artist name to match...",
+      "sort-name": "Sort by name",
+      "sort-popular": "Sort by track count",
       "title": "Artists"
     },
     "audiobooks": {

@@ -6159,79 +6159,50 @@ db_queue_move_byposrelativetoitem(uint32_t from_pos, uint32_t to_offset, uint32_
 }
 
 /*
- * Reshuffles the shuffle queue
+ * Reshuffles the queue.
  *
- * If the given item_id is 0, the whole shuffle queue is reshuffled, otherwise the
- * queue is reshuffled after the item with the given id (excluding this item).
- *
- * @param item_id The base item, after this item the queue is reshuffled
- * @return 0 on success, -1 on failure
+ * When item_id == 0, every item in the queue is shuffled across [0, count - 1].
+ * When item_id > 0, item_id is placed at shuffle_pos 0 and ALL remaining
+ * items (regardless of whether their original pos was before or after item_id)
+ * are uniformly shuffled across [1, count - 1].
  */
 static int
 queue_reshuffle(uint32_t item_id, int queue_version)
 {
   char *query;
-  int pos;
-  uint32_t count;
+  uint32_t count = 0;
   struct db_queue_item queue_item;
+  uint32_t *ids = NULL;
   int *shuffle_pos = NULL;
-  int len;
+  int actual = 0;
+  int cur_idx = -1;
   int i;
   struct query_params qp = { 0 };
   int ret;
 
-  DPRINTF(E_DBG, L_DB, "Reshuffle queue after item with item-id: %d\n", item_id);
-
-  // Reset the shuffled order and mark all items as changed
-  query = sqlite3_mprintf("UPDATE queue SET shuffle_pos = pos, queue_version = %d;", queue_version);
-  ret = db_query_run(query, 1, 0);
-  if (ret < 0)
-    goto error;
-
-  pos = 0;
-  if (item_id > 0)
-    {
-      pos = db_queue_get_pos(item_id, 0);
-      if (pos < 0)
-	goto error;
-
-      pos++; // Do not reshuffle the base item
-    }
+  DPRINTF(E_DBG, L_DB, "Reshuffle queue keeping item-id: %u\n", item_id);
 
   ret = db_queue_get_count(&count);
   if (ret < 0)
     goto error;
 
-  len = count - pos;
+  if (count == 0)
+    return 0;
 
-  DPRINTF(E_DBG, L_DB, "Reshuffle %d items off %" PRIu32 " total items, starting from pos %d\n", len, count, pos);
-
-  CHECK_NULL(L_DB, shuffle_pos = malloc(len * sizeof(int)));
-  for (i = 0; i < len; i++)
-    {
-      shuffle_pos[i] = i + pos;
-    }
-
-  rng_shuffle_int(&shuffle_rng, shuffle_pos, len);
-
-  qp.filter = sqlite3_mprintf("pos >= %d", pos);
+  CHECK_NULL(L_DB, ids = malloc(count * sizeof(uint32_t)));
+  CHECK_NULL(L_DB, shuffle_pos = malloc(count * sizeof(int)));
 
   ret = queue_enum_start(&qp);
   if (ret < 0)
     goto error;
 
-  i = 0;
-  while ((ret = queue_enum_fetch(&qp, &queue_item, 0)) == 0 && (queue_item.id > 0) && (i < len))
+  while ((ret = queue_enum_fetch(&qp, &queue_item, 0)) == 0 && (queue_item.id > 0) && (actual < (int)count))
     {
-      query = sqlite3_mprintf("UPDATE queue SET shuffle_pos = %d where id = %d;", shuffle_pos[i], queue_item.id);
-      ret = db_query_run(query, 1, 0);
-      if (ret < 0)
-	{
-	  DPRINTF(E_LOG, L_DB, "Failed to delete item with item-id: %d\n", queue_item.id);
-	  break;
-	}
-
-      i++;
+      ids[actual] = queue_item.id;
+      if (item_id > 0 && queue_item.id == item_id)
+	cur_idx = actual;
+      shuffle_pos[actual] = actual;
+      actual++;
     }
 
   db_query_end(&qp);
@@ -6239,12 +6210,47 @@ queue_reshuffle(uint32_t item_id, int queue_version)
   if (ret < 0)
     goto error;
 
-  sqlite3_free(qp.filter);
+  if (actual == 0)
+    {
+      free(ids);
+      free(shuffle_pos);
+      return 0;
+    }
+
+  if (cur_idx >= 0)
+    {
+      /* Pin playing item at shuffle_pos 0 and uniformly shuffle all other items into [1, actual - 1] */
+      if (cur_idx != 0)
+	{
+	  uint32_t tmp = ids[0];
+	  ids[0] = ids[cur_idx];
+	  ids[cur_idx] = tmp;
+	}
+      if (actual > 1)
+	rng_shuffle_int(&shuffle_rng, shuffle_pos + 1, actual - 1);
+    }
+  else
+    {
+      rng_shuffle_int(&shuffle_rng, shuffle_pos, actual);
+    }
+
+  for (i = 0; i < actual; i++)
+    {
+      query = sqlite3_mprintf("UPDATE queue SET shuffle_pos = %d, queue_version = %d WHERE id = %u;", shuffle_pos[i], queue_version, ids[i]);
+      ret = db_query_run(query, 1, 0);
+      if (ret < 0)
+	{
+	  DPRINTF(E_LOG, L_DB, "Failed to update shuffle_pos for item-id: %u\n", ids[i]);
+	  goto error;
+	}
+    }
+
+  free(ids);
   free(shuffle_pos);
   return 0;
 
  error:
-  sqlite3_free(qp.filter);
+  free(ids);
   free(shuffle_pos);
   return -1;
 }

@@ -65,6 +65,9 @@ const route = useRoute()
 const uiStore = useUIStore()
 
 const isActiveTab = (name) => {
+  if (name === 'artists') {
+    return route.name === 'artists' || route.name === 'artist-tracks'
+  }
   if (name === 'songlists') {
     return route.name === 'songlists' || route.name === 'songlist-tracks'
   }
@@ -78,6 +81,7 @@ const openUpdateDialog = () => {
 
 const topMenus = [
   { icon: 'folder-open', key: 'navigation.files', name: 'files' },
+  { icon: 'account-music', key: 'navigation.artists', name: 'artists' },
   { icon: 'playlist-music', key: 'navigation.songlists', name: 'songlists' },
   { icon: 'magnify', key: 'navigation.search', name: 'search-library' },
   { icon: 'playlist-play', key: 'navigation.queue', name: 'queue' },

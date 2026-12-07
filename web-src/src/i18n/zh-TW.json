@@ -25,7 +25,7 @@
   },
   "data": {
     "albums": "{count} 張專輯|{count} 張專輯",
-    "artists": "{count} 位藝人|{count} 位藝人",
+    "artists": "{count} 位歌手|{count} 位歌手",
     "audiobooks": "{count} 個有聲書|{count} 個有聲書",
     "authors": "{count} 位作者|{count} 位作者",
     "channels": "{count} 信道|{count} 信道",
@@ -127,7 +127,7 @@
   "navigation": {
     "about": "關於",
     "albums": "專輯",
-    "artists": "藝人",
+    "artists": "歌手",
     "audiobooks": "有聲書",
     "composers": "作曲家",
     "equalizer": "均衡器",
@@ -177,7 +177,15 @@
       "title": "專輯"
     },
     "artists": {
-      "title": "藝人"
+      "all": "全部",
+      "empty": "未匹配到相關歌手",
+      "filter-tracks": "在當前歌手歌曲中篩選...",
+      "loading": "正在載入歌手列表…",
+      "no-tracks": "暫無該歌手的曲目",
+      "search-placeholder": "輸入歌手名自動匹配...",
+      "sort-name": "按首字母排序",
+      "sort-popular": "按歌曲數排序",
+      "title": "歌手"
     },
     "audiobooks": {
       "albums": {
@@ -211,7 +219,7 @@
       },
       "tabs": {
         "albums": "專輯",
-        "artists": "藝人",
+        "artists": "歌手",
         "composers": "作曲家",
         "genres": "音樂類型",
         "history": "歷史",
@@ -272,7 +280,7 @@
     },
     "search": {
       "albums": "專輯",
-      "artists": "藝人",
+      "artists": "歌手",
       "audiobooks": "有聲書",
       "composers": "作曲家",
       "expression": "表達式",
@@ -344,7 +352,7 @@
     "album-artist": "專輯藝人",
     "albums": "張專輯",
     "artist": "專輯藝人",
-    "artists": "藝人",
+    "artists": "歌手",
     "comment": "評論",
     "composer": "作曲家",
     "duration": "時長",
