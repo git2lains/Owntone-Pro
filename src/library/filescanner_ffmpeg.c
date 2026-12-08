@@ -24,6 +24,8 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
+#include <ctype.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -415,6 +417,190 @@ extract_metadata(struct media_file_info *mfi, AVFormatContext *ctx, AVStream *au
   return mdcount;
 }
 
+static char *
+trim_inplace(char *s)
+{
+  size_t len;
+
+  while (*s && isspace((unsigned char)*s))
+    s++;
+  len = strlen(s);
+  while (len > 0 && isspace((unsigned char)s[len - 1]))
+    s[--len] = '\0';
+  return s;
+}
+
+static void
+strip_audio_ext_and_dots(char *s)
+{
+  static const char *const exts[] = {
+    ".flac", ".m4a", ".m4b", ".mp4", ".aac", ".mp3", ".mp2",
+    ".wav", ".ape", ".ogg", ".oga", ".opus", ".wma", ".wmap",
+    ".aiff", ".aif", ".wv", ".dsf", ".dff", ".mpc", ".tta"
+  };
+  size_t len = strlen(s);
+
+  for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++)
+    {
+      size_t elen = strlen(exts[i]);
+      if (len > elen && strcasecmp(s + len - elen, exts[i]) == 0)
+	{
+	  len -= elen;
+	  s[len] = '\0';
+	  break;
+	}
+    }
+
+  while (len > 1 && (s[len - 1] == '.' || isspace((unsigned char)s[len - 1])))
+    s[--len] = '\0';
+}
+
+static void
+strip_filename_suffixes(char *s)
+{
+  static const char *const suffixes[] = {
+    "_4824_mmm", "4824_mmm", "_hires", "_hi-res", "-hires",
+    " (hires)", " [hires]", "_lossless", "_mmm", "_sq", "_hq", "_hr",
+    "_h", "_l", " (1)", "-1"
+  };
+  size_t len = strlen(s);
+  bool changed = true;
+
+  while (changed)
+    {
+      changed = false;
+      while (len > 0 && isspace((unsigned char)s[len - 1]))
+	s[--len] = '\0';
+
+      if (len > 6 && strcmp(s + len - 3, "\xE3\x80\x91") == 0)
+	{
+	  char *open = NULL;
+	  for (char *p = s; (p = strstr(p, "\xE3\x80\x90")) != NULL; p += 3)
+	    open = p;
+	  if (open && open > s)
+	    {
+	      *open = '\0';
+	      len = strlen(s);
+	      changed = true;
+	      continue;
+	    }
+	}
+
+      for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++)
+	{
+	  size_t slen = strlen(suffixes[i]);
+	  if (len > slen && strcasecmp(s + len - slen, suffixes[i]) == 0)
+	    {
+	      len -= slen;
+	      s[len] = '\0';
+	      changed = true;
+	      break;
+	    }
+	}
+    }
+}
+
+static bool
+is_track_prefix_digits(const char *s)
+{
+  size_t len = strlen(s);
+
+  if (len == 0 || len > 3)
+    return false;
+  for (size_t i = 0; i < len; i++)
+    {
+      if (!isdigit((unsigned char)s[i]))
+	return false;
+    }
+  return true;
+}
+
+static bool
+has_non_ascii(const char *s)
+{
+  for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+    {
+      if (*p >= 0x80)
+	return true;
+    }
+  return false;
+}
+
+static void
+normalize_artist_sep(char *s)
+{
+  for (char *p = s; (p = strstr(p, " _ ")) != NULL; p += 3)
+    memcpy(p, " / ", 3);
+}
+
+static void
+parse_filename_metadata(struct media_file_info *mfi)
+{
+  char buf[PATH_MAX];
+  char *stem;
+  char *sep;
+  size_t sep_len = 0;
+  char *artist_part = NULL;
+  char *title_part = NULL;
+  bool title_missing;
+  bool artist_missing;
+
+  if (!mfi->fname || !mfi->fname[0])
+    return;
+
+  title_missing = (!mfi->title || !mfi->title[0] || strcmp(mfi->title, mfi->fname) == 0);
+  artist_missing = (!mfi->artist || !mfi->artist[0] || strcmp(mfi->artist, CFG_NAME_UNKNOWN_ARTIST) == 0);
+  if (!title_missing && !artist_missing)
+    return;
+
+  snprintf(buf, sizeof(buf), "%s", mfi->fname);
+  stem = trim_inplace(buf);
+  strip_audio_ext_and_dots(stem);
+  strip_filename_suffixes(stem);
+  stem = trim_inplace(stem);
+  if (!stem[0])
+    return;
+
+  if ((sep = strstr(stem, " - ")) != NULL)
+    sep_len = 3;
+  else if ((sep = strstr(stem, " \xE2\x80\x94 ")) != NULL || (sep = strstr(stem, " \xE2\x80\x93 ")) != NULL)
+    sep_len = 5;
+  else if ((sep = strchr(stem, '-')) != NULL && sep > stem && sep[1] != '\0' && strchr(sep + 1, '-') == NULL)
+    {
+      if (has_non_ascii(stem) || ((size_t)(sep - stem) >= 2 && strlen(sep + 1) >= 2))
+	sep_len = 1;
+      else
+	sep = NULL;
+    }
+
+  if (sep && sep_len > 0)
+    {
+      *sep = '\0';
+      artist_part = trim_inplace(stem);
+      title_part = trim_inplace(sep + sep_len);
+      if (is_track_prefix_digits(artist_part) && title_part[0])
+	artist_part = NULL;
+    }
+  else
+    {
+      title_part = stem;
+    }
+
+  if (artist_missing && artist_part && artist_part[0])
+    {
+      normalize_artist_sep(artist_part);
+      free(mfi->artist);
+      mfi->artist = strdup(artist_part);
+    }
+
+  if (title_missing)
+    {
+      const char *chosen = (title_part && title_part[0]) ? title_part : stem;
+      free(mfi->title);
+      mfi->title = strdup(chosen);
+    }
+}
+
 /*
  * Fills metadata read with ffmpeg/libav from the given path into the given mfi
  *
@@ -661,6 +847,47 @@ scan_metadata_ffmpeg(struct media_file_info *mfi, const char *file)
 	mfi->type = strdup("ape");
 	mfi->codectype = strdup("ape");
 	mfi->description = strdup("Monkey's audio");
+
+	extra_md_map = md_map_vorbis;
+	break;
+
+      case AV_CODEC_ID_OPUS:
+	DPRINTF(E_DBG, L_SCAN, "Opus\n");
+	mfi->type = strdup("opus");
+	mfi->codectype = strdup("opus");
+	mfi->description = strdup("Opus audio file");
+
+	extra_md_map = md_map_vorbis;
+	break;
+
+      case AV_CODEC_ID_WAVPACK:
+	DPRINTF(E_DBG, L_SCAN, "WavPack\n");
+	mfi->type = strdup("wv");
+	mfi->codectype = strdup("wv");
+	mfi->description = strdup("WavPack audio file");
+
+	extra_md_map = md_map_vorbis;
+	break;
+
+      case AV_CODEC_ID_TTA:
+	DPRINTF(E_DBG, L_SCAN, "TTA\n");
+	mfi->type = strdup("tta");
+	mfi->codectype = strdup("tta");
+	mfi->description = strdup("True Audio file");
+
+	extra_md_map = md_map_id3;
+	break;
+
+      case AV_CODEC_ID_DSD_LSBF:
+      case AV_CODEC_ID_DSD_MSBF:
+      case AV_CODEC_ID_DSD_LSBF_PLANAR:
+      case AV_CODEC_ID_DSD_MSBF_PLANAR:
+	DPRINTF(E_DBG, L_SCAN, "DSD\n");
+	mfi->type = strdup("dsf");
+	mfi->codectype = strdup("dsd");
+	mfi->description = strdup("DSD audio file");
+
+	extra_md_map = md_map_id3;
 	break;
 
       case AV_CODEC_ID_MUSEPACK7:
@@ -681,6 +908,7 @@ scan_metadata_ffmpeg(struct media_file_info *mfi, const char *file)
 	extra_md_map = md_map_tv;
 	break;
 
+      case AV_CODEC_ID_MP2:
       case AV_CODEC_ID_MP3:
 	DPRINTF(E_DBG, L_SCAN, "MP3\n");
 	mfi->type = strdup("mp3");
@@ -739,6 +967,8 @@ scan_metadata_ffmpeg(struct media_file_info *mfi, const char *file)
 	    mfi->type = strdup("wav");
 	    mfi->codectype = strdup("wav");
 	    mfi->description = strdup("WAV audio file");
+
+	    extra_md_map = md_map_id3;
 	    break;
 	  }
 	/* WARNING: will fallthrough to default case, don't move */
@@ -800,7 +1030,10 @@ scan_metadata_ffmpeg(struct media_file_info *mfi, const char *file)
   if (mdcount == 0)
     DPRINTF(E_WARN, L_SCAN, "ffmpeg/libav could not extract any metadata\n");
 
-  /* Just in case there's no title set ... */
+  /* Fallback for files missing embedded tags (common in wav/m4a/mp3/ape/ogg) */
+  parse_filename_metadata(mfi);
+
+  /* Just in case there's still no title set ... */
   if (mfi->title == NULL)
     mfi->title = strdup(mfi->fname);
 

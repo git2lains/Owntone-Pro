@@ -91,7 +91,7 @@ export const getArtistInitial = (name = '') => {
 
 export const splitArtistNames = (raw = '') =>
   String(raw)
-    .split(/\s*(?:[/、,&＆]|feat\.?|ft\.?)\s*/iu)
+    .split(/\s*(?:[/、,&＆]| _ |feat\.?|ft\.?)\s*/iu)
     .map((part) => part.trim())
     .filter(Boolean)
 

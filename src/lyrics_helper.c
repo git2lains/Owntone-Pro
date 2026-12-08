@@ -346,8 +346,9 @@ normalize_stem(const char *in, char *out, size_t out_len)
 
   /* Strip common audio quality / duplicate suffixes */
   static const char *const suffixes[] = {
-    "_hires", "_hi-res", "-hires", " (hires)", " [hires]",
-    "4824_mmm", "_mmm", "-1", " (1)"
+    "_4824_mmm", "4824_mmm", "_hires", "_hi-res", "-hires",
+    " (hires)", " [hires]", "_lossless", "_mmm", "_sq", "_hq", "_hr",
+    "_h", "_l", "-1", " (1)"
   };
   bool trimmed = true;
   while (trimmed)
@@ -355,6 +356,19 @@ normalize_stem(const char *in, char *out, size_t out_len)
       trimmed = false;
       while (len > 0 && isspace((unsigned char)tmp[len - 1]))
 	tmp[--len] = '\0';
+      if (len > 6 && strcmp(tmp + len - 3, "\xE3\x80\x91") == 0)
+	{
+	  char *open = NULL;
+	  for (char *p = tmp; (p = strstr(p, "\xE3\x80\x90")) != NULL; p += 3)
+	    open = p;
+	  if (open && open > tmp)
+	    {
+	      *open = '\0';
+	      len = strlen(tmp);
+	      trimmed = true;
+	      continue;
+	    }
+	}
       for (i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++)
 	{
 	  size_t slen = strlen(suffixes[i]);
@@ -380,6 +394,74 @@ normalize_stem(const char *in, char *out, size_t out_len)
 }
 
 static int
+scan_lrc_dir(const char *scan_dir,
+             const char *stem,
+             const char *norm_stem,
+             const char *norm_meta_full,
+             const char *norm_title,
+             char *matched_path,
+             size_t matched_len)
+{
+  DIR *dp;
+  struct dirent *de;
+  int pass;
+
+  dp = opendir(scan_dir);
+  if (!dp)
+    return -1;
+
+  for (pass = 0; pass < 3; pass++)
+    {
+      rewinddir(dp);
+      while ((de = readdir(dp)) != NULL)
+	{
+	  char entry_stem[PATH_MAX];
+	  char norm_entry[PATH_MAX];
+	  char *edot;
+
+	  if (!has_lrc_ext(de->d_name))
+	    continue;
+
+	  snprintf(entry_stem, sizeof(entry_stem), "%s", de->d_name);
+	  edot = strrchr(entry_stem, '.');
+	  if (edot)
+	    *edot = '\0';
+
+	  if (pass == 0 && strcasecmp(entry_stem, stem) == 0)
+	    {
+	      snprintf(matched_path, matched_len, "%s/%s", scan_dir, de->d_name);
+	      closedir(dp);
+	      return 0;
+	    }
+	  else if (pass == 1)
+	    {
+	      normalize_stem(entry_stem, norm_entry, sizeof(norm_entry));
+	      if (norm_entry[0] && strcmp(norm_entry, norm_stem) == 0)
+		{
+		  snprintf(matched_path, matched_len, "%s/%s", scan_dir, de->d_name);
+		  closedir(dp);
+		  return 0;
+		}
+	    }
+	  else if (pass == 2)
+	    {
+	      normalize_stem(entry_stem, norm_entry, sizeof(norm_entry));
+	      if ((norm_meta_full[0] && strcmp(norm_entry, norm_meta_full) == 0) ||
+		  (norm_title[0] && strcmp(norm_entry, norm_title) == 0))
+		{
+		  snprintf(matched_path, matched_len, "%s/%s", scan_dir, de->d_name);
+		  closedir(dp);
+		  return 0;
+		}
+	    }
+	}
+    }
+
+  closedir(dp);
+  return -1;
+}
+
+static int
 find_external_lrc(const char *media_path,
                   const char *title,
                   const char *artist,
@@ -397,9 +479,6 @@ find_external_lrc(const char *media_path,
   const char *base;
   char *dot;
   struct stat st;
-  DIR *dp;
-  struct dirent *de;
-  int pass;
 
   if (!media_path || !media_path[0])
     return -1;
@@ -422,7 +501,7 @@ find_external_lrc(const char *media_path,
       for (size_t e = 0; e < sizeof(exts) / sizeof(exts[0]); e++)
 	{
 	  snprintf(candidate, sizeof(candidate), "%s%s/%s%s", dir, subdirs[s], stem, exts[e]);
-	  if (stat(candidate, &st) == 0 && S_ISREG(st.st_mode))
+	  if (stat(candidate, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0)
 	    {
 	      snprintf(matched_path, matched_len, "%s", candidate);
 	      return 0;
@@ -430,13 +509,9 @@ find_external_lrc(const char *media_path,
 	}
     }
 
-  /* Directory scan for case-insensitive or normalized filename match */
-  dp = opendir(dir);
-  if (!dp)
-    return -1;
-
+  /* Normalized fuzzy scan across audio dir and lrc subdirs */
   normalize_stem(stem, norm_stem, sizeof(norm_stem));
-  if (artist && artist[0] && title && title[0])
+  if (artist && artist[0] && strcasecmp(artist, "Unknown artist") != 0 && title && title[0])
     {
       char combined[PATH_MAX];
       snprintf(combined, sizeof(combined), "%s - %s", artist, title);
@@ -452,54 +527,13 @@ find_external_lrc(const char *media_path,
   else
     norm_title[0] = '\0';
 
-  for (pass = 0; pass < 3; pass++)
+  for (size_t s = 0; s < sizeof(subdirs) / sizeof(subdirs[0]); s++)
     {
-      rewinddir(dp);
-      while ((de = readdir(dp)) != NULL)
-	{
-	  char entry_stem[PATH_MAX];
-	  char norm_entry[PATH_MAX];
-	  char *edot;
-
-	  if (!has_lrc_ext(de->d_name))
-	    continue;
-
-	  snprintf(entry_stem, sizeof(entry_stem), "%s", de->d_name);
-	  edot = strrchr(entry_stem, '.');
-	  if (edot)
-	    *edot = '\0';
-
-	  if (pass == 0 && strcasecmp(entry_stem, stem) == 0)
-	    {
-	      snprintf(matched_path, matched_len, "%s/%s", dir, de->d_name);
-	      closedir(dp);
-	      return 0;
-	    }
-	  else if (pass == 1)
-	    {
-	      normalize_stem(entry_stem, norm_entry, sizeof(norm_entry));
-	      if (norm_entry[0] && strcmp(norm_entry, norm_stem) == 0)
-		{
-		  snprintf(matched_path, matched_len, "%s/%s", dir, de->d_name);
-		  closedir(dp);
-		  return 0;
-		}
-	    }
-	  else if (pass == 2)
-	    {
-	      normalize_stem(entry_stem, norm_entry, sizeof(norm_entry));
-	      if ((norm_meta_full[0] && strcmp(norm_entry, norm_meta_full) == 0) ||
-		  (norm_title[0] && strcmp(norm_entry, norm_title) == 0))
-		{
-		  snprintf(matched_path, matched_len, "%s/%s", dir, de->d_name);
-		  closedir(dp);
-		  return 0;
-		}
-	    }
-	}
+      snprintf(candidate, sizeof(candidate), "%s%s", dir, subdirs[s]);
+      if (scan_lrc_dir(candidate, stem, norm_stem, norm_meta_full, norm_title, matched_path, matched_len) == 0)
+	return 0;
     }
 
-  closedir(dp);
   return -1;
 }
 
@@ -565,11 +599,21 @@ curl_fetch(const char *url,
 static void
 clean_search_term(const char *in, char *out, size_t out_len)
 {
+  static const char *const exts[] = {
+    ".flac", ".m4a", ".m4b", ".mp4", ".aac", ".mp3", ".mp2",
+    ".wav", ".ape", ".ogg", ".oga", ".opus", ".wma", ".aiff", ".aif", ".wv"
+  };
+  static const char *const suffixes[] = {
+    "_4824_mmm", "4824_mmm", "_hires", "_hi-res", "-hires",
+    "_lossless", "_mmm", "_sq", "_hq", "_hr", "_h", "_l"
+  };
   size_t j = 0;
   bool in_paren = false;
+  bool in_cn_bracket = false;
   char paren_close = 0;
+  size_t len;
 
-  if (!in)
+  if (!in || strcasecmp(in, "Unknown artist") == 0)
     {
       out[0] = '\0';
       return;
@@ -577,24 +621,65 @@ clean_search_term(const char *in, char *out, size_t out_len)
 
   for (size_t i = 0; in[i] && j + 1 < out_len; i++)
     {
-      char c = in[i];
-      if (!in_paren && (c == '(' || c == '['))
+      unsigned char c = (unsigned char)in[i];
+      if (!in_paren && !in_cn_bracket && (c == '(' || c == '['))
 	{
 	  in_paren = true;
 	  paren_close = (c == '(') ? ')' : ']';
 	  continue;
 	}
+      if (!in_paren && !in_cn_bracket && strncmp(in + i, "\xE3\x80\x90", 3) == 0)
+	{
+	  in_cn_bracket = true;
+	  i += 2;
+	  continue;
+	}
+      if (in_cn_bracket)
+	{
+	  if (strncmp(in + i, "\xE3\x80\x91", 3) == 0)
+	    {
+	      in_cn_bracket = false;
+	      i += 2;
+	    }
+	  continue;
+	}
       if (in_paren)
 	{
-	  if (c == paren_close)
+	  if (c == (unsigned char)paren_close)
 	    in_paren = false;
 	  continue;
 	}
-      if (c == '/' || c == '\\')
+      if (c == '/' || c == '\\' || c == '_')
 	c = ' ';
-      out[j++] = c;
+      out[j++] = (char)c;
     }
   out[j] = '\0';
+
+  len = strlen(out);
+  while (len > 0 && isspace((unsigned char)out[len - 1]))
+    out[--len] = '\0';
+  for (size_t e = 0; e < sizeof(exts) / sizeof(exts[0]); e++)
+    {
+      size_t elen = strlen(exts[e]);
+      if (len > elen && strcasecmp(out + len - elen, exts[e]) == 0)
+	{
+	  len -= elen;
+	  out[len] = '\0';
+	  break;
+	}
+    }
+  for (size_t s = 0; s < sizeof(suffixes) / sizeof(suffixes[0]); s++)
+    {
+      size_t slen = strlen(suffixes[s]);
+      if (len > slen && strcasecmp(out + len - slen, suffixes[s]) == 0)
+	{
+	  len -= slen;
+	  out[len] = '\0';
+	  break;
+	}
+    }
+  while (len > 0 && (out[len - 1] == '.' || isspace((unsigned char)out[len - 1])))
+    out[--len] = '\0';
 }
 
 static char *
@@ -928,24 +1013,30 @@ lyrics_resolve(int track_id,
   if (track_id > 0)
     {
       snprintf(custom_path, sizeof(custom_path), "%s/custom_%d.lrc", cache_dir, track_id);
-      if (read_file_bytes(custom_path, &bytes, &len) == 0)
+      if (read_file_bytes(custom_path, &bytes, &len) == 0 && len > 0)
 	{
 	  populate_from_bytes(out, "custom", custom_path, bytes, len);
 	  free(bytes);
 	  return 0;
 	}
+      free(bytes);
+      bytes = NULL;
+      len = 0;
     }
 
   /* 2. External .lrc file alongside audio file */
   if (data_kind == DATA_KIND_FILE && media_path && media_path[0])
     {
       if (find_external_lrc(media_path, title, artist, ext_path, sizeof(ext_path)) == 0 &&
-	  read_file_bytes(ext_path, &bytes, &len) == 0)
+	  read_file_bytes(ext_path, &bytes, &len) == 0 && len > 0)
 	{
 	  populate_from_bytes(out, "lrc", ext_path, bytes, len);
 	  free(bytes);
 	  return 0;
 	}
+      free(bytes);
+      bytes = NULL;
+      len = 0;
     }
 
   /* 3. Embedded audio tag lyrics */
@@ -961,20 +1052,24 @@ lyrics_resolve(int track_id,
   if (track_id > 0)
     {
       snprintf(auto_path, sizeof(auto_path), "%s/auto_%d.lrc", cache_dir, track_id);
-      if (read_file_bytes(auto_path, &bytes, &len) == 0)
+      if (read_file_bytes(auto_path, &bytes, &len) == 0 && len > 0)
 	{
 	  populate_from_bytes(out, "cached", auto_path, bytes, len);
 	  free(bytes);
 	  return 0;
 	}
+      free(bytes);
+      bytes = NULL;
+      len = 0;
     }
 
   /* 5. Online lyrics search (NetEase -> LRCLIB) */
   if (allow_online && title && title[0])
     {
-      char *online = fetch_netease_lyrics(title, artist, length_ms);
+      const char *safe_artist = (artist && strcasecmp(artist, "Unknown artist") != 0) ? artist : NULL;
+      char *online = fetch_netease_lyrics(title, safe_artist, length_ms);
       if (!online)
-	online = fetch_lrclib_lyrics(title, artist, length_ms);
+	online = fetch_lrclib_lyrics(title, safe_artist, length_ms);
 
       if (online && online[0])
 	{

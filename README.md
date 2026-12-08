@@ -25,6 +25,10 @@ Legacy and rarely used subsystems have been stripped from both the C daemon and 
   - **Lossy (default)**: Streams `192k Opus` on Chromium/Firefox/Android/Windows; automatically falls back to `320k MP3` on Apple devices (iOS/iPadOS/macOS Safari) or browsers without Ogg Opus playback support.
   - **Lossless**: Streams raw `FLAC` (`/stream.flac`), automatically falling back to `320k MP3` if unsupported.
 - **Live Player Stream Spec Badge (`/player`)**: Automatically reflects the real-time effective output format, sample rate, and measured bitrate (e.g. `OPUS · 48kHz · 201kbps` or `MP3 · 44.1kHz · 320kbps` when streaming over HTTP, or `FLAC · 44.1kHz · 853kbps` for lossless FLAC / AirPlay playback) via `GET /api/streaming`.
+- **Non-FLAC Smart Metadata, Artwork & Lyrics Parsing (`src/library/filescanner_ffmpeg.c`, `src/artwork.c`, `src/lyrics_helper.c`)**:
+  - Recognizes `M4A` (AAC/ALAC), `MP3/MP2`, `OGG`, `Opus`, `WAV`, `APE`, `WavPack`, `TTA`, `DSD`, `AIFF`, and `WMA`; reads ID3v2/Vorbis tags on WAV/APE/Opus as well.
+  - Automatically extracts clean `Artist` and `Title` from filenames (`Artist - Title`, `歌手-歌名`, `A _ B - Title`, stripping extensions, trailing dots, `_H`/`_L`/`_SQ`/`_HQ`/`_hires`/`_mmm`, and `【...】` tags) whenever non-FLAC tracks lack embedded tags, eliminating `Unknown artist` entries in `/artists`.
+  - Falls back to stripped-suffix local covers, NetEase Cloud Music (`music.163.com`), and iTunes Search artwork when non-FLAC single tracks have no embedded image or album tag.
 
 ### 2. Custom Songlists (`自定义歌单`)
 Persistent custom songlists stored in `/var/cache/owntone/songlists.json` (`src/songlists_helper.c`), keyed by track `path` so lists survive library rescans or SQLite rebuilds:

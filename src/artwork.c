@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <string.h>
 #include <strings.h>
@@ -212,6 +213,7 @@ static int source_item_ownpl_get(struct artwork_ctx *ctx);
 static int source_item_spotifywebapi_search_get(struct artwork_ctx *ctx);
 static int source_item_discogs_get(struct artwork_ctx *ctx);
 static int source_item_coverartarchive_get(struct artwork_ctx *ctx);
+static int source_item_netease_get(struct artwork_ctx *ctx);
 /* Forward - queue item handlers */
 static int source_queue_item_artwork_url_get(struct artwork_ctx *ctx);
 
@@ -341,6 +343,13 @@ static struct artwork_source artwork_item_source[] =
       .data_kinds = (1 << DATA_KIND_HTTP) | (1 << DATA_KIND_PIPE),
       .media_kinds = MEDIA_KIND_MUSIC,
       .cache = NEVER,
+    },
+    {
+      .name = "NetEase / iTunes (files)",
+      .handler = source_item_netease_get,
+      .data_kinds = (1 << DATA_KIND_FILE),
+      .media_kinds = MEDIA_KIND_MUSIC,
+      .cache = ON_SUCCESS | ON_FAILURE,
     },
     {
       .name = "own (pipe)",
@@ -1595,17 +1604,84 @@ source_item_embedded_get(struct artwork_ctx *ctx)
   return artwork_get(ctx->evbuf, ctx->path, NULL, true, ctx->data_kind, ctx->req_params);
 }
 
-/* Looks for basename(in_path).{png,jpg}, so if in_path is /foo/bar.mp3 it
- * will look for /foo/bar.png and /foo/bar.jpg
+static int
+try_own_artwork_extensions(struct artwork_ctx *ctx, const char *base_path, size_t base_len)
+{
+  char path[PATH_MAX];
+  int nextensions = sizeof(cover_extension) / sizeof(cover_extension[0]);
+
+  if (base_len >= sizeof(path))
+    return ART_E_NONE;
+
+  for (int i = 0; i < nextensions; i++)
+    {
+      int ret = snprintf(path, sizeof(path), "%.*s.%s", (int)base_len, base_path, cover_extension[i]);
+      if (ret < 0 || ret >= sizeof(path))
+	continue;
+
+      DPRINTF(E_SPAM, L_ART, "Trying own artwork file %s\n", path);
+      if (access(path, F_OK) == 0)
+	{
+	  snprintf(ctx->path, sizeof(ctx->path), "%s", path);
+	  return artwork_get(ctx->evbuf, path, NULL, false, ctx->data_kind, ctx->req_params);
+	}
+    }
+
+  return ART_E_NONE;
+}
+
+static void
+strip_own_artwork_suffixes(char *stem)
+{
+  static const char *const suffixes[] = {
+    "_4824_mmm", "4824_mmm", "_hires", "_hi-res", "-hires",
+    " (hires)", " [hires]", "_lossless", "_mmm", "_sq", "_hq", "_hr",
+    "_h", "_l", " (1)", "-1"
+  };
+  size_t len = strlen(stem);
+  bool changed = true;
+
+  while (changed)
+    {
+      changed = false;
+      while (len > 0 && isspace((unsigned char)stem[len - 1]))
+	stem[--len] = '\0';
+      if (len > 6 && strcmp(stem + len - 3, "\xE3\x80\x91") == 0)
+	{
+	  char *open = NULL;
+	  for (char *p = stem; (p = strstr(p, "\xE3\x80\x90")) != NULL; p += 3)
+	    open = p;
+	  if (open && open > stem)
+	    {
+	      *open = '\0';
+	      len = strlen(stem);
+	      changed = true;
+	      continue;
+	    }
+	}
+      for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++)
+	{
+	  size_t slen = strlen(suffixes[i]);
+	  if (len > slen && strcasecmp(stem + len - slen, suffixes[i]) == 0)
+	    {
+	      len -= slen;
+	      stem[len] = '\0';
+	      changed = true;
+	      break;
+	    }
+	}
+    }
+}
+
+/* Looks for basename(in_path).{png,jpg} (plus suffix-stripped fallback)
  */
 static int
 source_item_own_get(struct artwork_ctx *ctx)
 {
   char path[PATH_MAX];
   char *ptr;
-  int len;
-  int nextensions;
-  int i;
+  char *slash;
+  size_t len;
   int ret;
 
   ret = snprintf(path, sizeof(path), "%s", ctx->dbmfi->path);
@@ -1620,33 +1696,16 @@ source_item_own_get(struct artwork_ctx *ctx)
     *ptr = '\0';
 
   len = strlen(path);
+  ret = try_own_artwork_extensions(ctx, path, len);
+  if (ret != ART_E_NONE)
+    return ret;
 
-  nextensions = sizeof(cover_extension) / sizeof(cover_extension[0]);
+  slash = strrchr(path, '/');
+  strip_own_artwork_suffixes(slash ? slash + 1 : path);
+  if (strlen(path) != len && strlen(slash ? slash + 1 : path) > 0)
+    return try_own_artwork_extensions(ctx, path, strlen(path));
 
-  for (i = 0; i < nextensions; i++)
-    {
-      ret = snprintf(path + len, sizeof(path) - len, ".%s", cover_extension[i]);
-      if ((ret < 0) || (ret >= sizeof(path) - len))
-	{
-	  DPRINTF(E_LOG, L_ART, "Artwork path will exceed PATH_MAX (%s)\n", ctx->dbmfi->path);
-	  continue;
-	}
-
-      DPRINTF(E_SPAM, L_ART, "Trying own artwork file %s\n", path);
-
-      ret = access(path, F_OK);
-      if (ret < 0)
-	continue;
-
-      break;
-    }
-
-  if (i == nextensions)
-    return ART_E_NONE;
-
-  snprintf(ctx->path, sizeof(ctx->path), "%s", path);
-
-  return artwork_get(ctx->evbuf, path, NULL, false, ctx->data_kind, ctx->req_params);
+  return ART_E_NONE;
 }
 
 static int
@@ -1752,6 +1811,309 @@ source_item_coverartarchive_get(struct artwork_ctx *ctx)
 
   ret = artwork_get_byurl(ctx->evbuf, url, ctx->req_params);
 
+  free(url);
+  return ret;
+}
+
+static void
+clean_artwork_term(const char *in, char *out, size_t out_len)
+{
+  size_t j = 0;
+  bool in_paren = false;
+  bool in_cn_bracket = false;
+  char paren_close = 0;
+
+  if (!in || strncmp(CFG_NAME_UNKNOWN_ARTIST, in, strlen(CFG_NAME_UNKNOWN_ARTIST)) == 0)
+    {
+      out[0] = '\0';
+      return;
+    }
+
+  for (size_t i = 0; in[i] && j + 1 < out_len; i++)
+    {
+      unsigned char c = (unsigned char)in[i];
+      if (!in_paren && !in_cn_bracket && (c == '(' || c == '['))
+	{
+	  in_paren = true;
+	  paren_close = (c == '(') ? ')' : ']';
+	  continue;
+	}
+      if (!in_paren && !in_cn_bracket && strncmp(in + i, "\xE3\x80\x90", 3) == 0)
+	{
+	  in_cn_bracket = true;
+	  i += 2;
+	  continue;
+	}
+      if (in_cn_bracket)
+	{
+	  if (strncmp(in + i, "\xE3\x80\x91", 3) == 0)
+	    {
+	      in_cn_bracket = false;
+	      i += 2;
+	    }
+	  continue;
+	}
+      if (in_paren)
+	{
+	  if (c == (unsigned char)paren_close)
+	    in_paren = false;
+	  continue;
+	}
+      if (c == '/' || c == '\\' || c == '_')
+	c = ' ';
+      out[j++] = (char)c;
+    }
+  out[j] = '\0';
+  while (j > 0 && isspace((unsigned char)out[j - 1]))
+    out[--j] = '\0';
+}
+
+static char *
+netease_artwork_url_find(const char *query, const char *clean_title, const char *clean_artist, int song_length_ms)
+{
+  struct http_client_ctx client = { 0 };
+  struct keyval *req_headers = NULL;
+  struct keyval *post_kv = NULL;
+  char *post_body = NULL;
+  json_object *root = NULL;
+  json_object *result = NULL;
+  json_object *songs = NULL;
+  int64_t best_id = 0;
+  int best_score = INT_MIN;
+  char detail_url[256];
+  json_object *droot = NULL;
+  json_object *dsongs = NULL;
+  const char *pic_url = NULL;
+  char *final_url = NULL;
+
+  CHECK_NULL(L_ART, req_headers = keyval_alloc());
+  CHECK_NULL(L_ART, post_kv = keyval_alloc());
+  keyval_add(req_headers, "Referer", "http://music.163.com");
+  keyval_add(req_headers, "Content-Type", "application/x-www-form-urlencoded");
+  keyval_add(post_kv, "s", query);
+  keyval_add(post_kv, "type", "1");
+  keyval_add(post_kv, "offset", "0");
+  keyval_add(post_kv, "limit", "5");
+
+  post_body = http_form_urlencode(post_kv);
+  keyval_clear(post_kv);
+  free(post_kv);
+  if (!post_body)
+    {
+      keyval_clear(req_headers);
+      free(req_headers);
+      return NULL;
+    }
+
+  CHECK_NULL(L_ART, client.input_body = evbuffer_new());
+  client.url = "http://music.163.com/api/search/get";
+  client.output_headers = req_headers;
+  client.output_body = post_body;
+
+  if (http_client_request(&client, NULL) == 0 && client.response_code == HTTP_OK)
+    root = jparse_obj_from_evbuffer(client.input_body);
+
+  evbuffer_free(client.input_body);
+  free(post_body);
+  keyval_clear(req_headers);
+  free(req_headers);
+
+  if (!root)
+    return NULL;
+
+  if (json_object_object_get_ex(root, "result", &result) &&
+      json_object_object_get_ex(result, "songs", &songs) &&
+      json_object_is_type(songs, json_type_array))
+    {
+      int n = (int)json_object_array_length(songs);
+      bool want_remix = (clean_title[0] && strcasestr(clean_title, "remix") != NULL);
+      for (int i = 0; i < n; i++)
+	{
+	  json_object *s = json_object_array_get_idx(songs, i);
+	  json_object *id_obj = NULL;
+	  json_object *dur_obj = NULL;
+	  json_object *name_obj = NULL;
+	  json_object *artists_obj = NULL;
+	  int64_t sid = 0;
+	  int score = 0;
+
+	  if (!s || !json_object_object_get_ex(s, "id", &id_obj))
+	    continue;
+	  sid = json_object_get_int64(id_obj);
+	  if (sid <= 0)
+	    continue;
+
+	  if (song_length_ms > 0 && json_object_object_get_ex(s, "duration", &dur_obj))
+	    {
+	      int dur = json_object_get_int(dur_obj);
+	      int diff = abs(dur - song_length_ms);
+	      if (diff <= 3000)
+		score += 50;
+	      else if (diff <= 8000)
+		score += 25;
+	      else if (diff > 20000)
+		score -= 30;
+	    }
+
+	  if (json_object_object_get_ex(s, "name", &name_obj))
+	    {
+	      const char *sname = json_object_get_string(name_obj);
+	      if (sname && clean_title[0] && strcasestr(sname, clean_title))
+		score += 25;
+	      if (sname && !want_remix && strcasestr(sname, "remix"))
+		score -= 20;
+	    }
+
+	  if (clean_artist[0] && json_object_object_get_ex(s, "artists", &artists_obj) &&
+	      json_object_is_type(artists_obj, json_type_array) && json_object_array_length(artists_obj) > 0)
+	    {
+	      const char *aname = jparse_str_from_array(artists_obj, 0, "name");
+	      if (aname && (strcasestr(clean_artist, aname) || strcasestr(aname, clean_artist)))
+		score += 30;
+	    }
+
+	  score -= i * 2;
+	  if (score > best_score)
+	    {
+	      best_score = score;
+	      best_id = sid;
+	    }
+	}
+    }
+
+  jparse_free(root);
+  if (best_id <= 0)
+    return NULL;
+
+  snprintf(detail_url, sizeof(detail_url),
+           "http://music.163.com/api/song/detail/?id=%" PRId64 "&ids=[%" PRId64 "]",
+           best_id, best_id);
+
+  memset(&client, 0, sizeof(client));
+  CHECK_NULL(L_ART, client.input_body = evbuffer_new());
+  client.url = detail_url;
+  if (http_client_request(&client, NULL) == 0 && client.response_code == HTTP_OK)
+    droot = jparse_obj_from_evbuffer(client.input_body);
+  evbuffer_free(client.input_body);
+
+  if (!droot)
+    return NULL;
+
+  if (json_object_object_get_ex(droot, "songs", &dsongs) &&
+      json_object_is_type(dsongs, json_type_array) &&
+      json_object_array_length(dsongs) > 0)
+    {
+      json_object *song0 = json_object_array_get_idx(dsongs, 0);
+      json_object *alb_obj = NULL;
+      if (song0 && json_object_object_get_ex(song0, "album", &alb_obj))
+	pic_url = jparse_str_from_obj(alb_obj, "picUrl");
+    }
+
+  if (pic_url && pic_url[0])
+    {
+      if (strchr(pic_url, '?'))
+	final_url = strdup(pic_url);
+      else
+	final_url = safe_asprintf("%s?param=500y500", pic_url);
+    }
+
+  jparse_free(droot);
+  return final_url;
+}
+
+static char *
+itunes_artwork_url_find(const char *query)
+{
+  struct http_client_ctx client = { 0 };
+  struct keyval *qkv = NULL;
+  char *encoded = NULL;
+  char search_url[1024];
+  json_object *root = NULL;
+  json_object *results = NULL;
+  const char *art100 = NULL;
+  char *final_url = NULL;
+
+  CHECK_NULL(L_ART, qkv = keyval_alloc());
+  keyval_add(qkv, "term", query);
+  keyval_add(qkv, "media", "music");
+  keyval_add(qkv, "entity", "song");
+  keyval_add(qkv, "limit", "2");
+  encoded = http_form_urlencode(qkv);
+  keyval_clear(qkv);
+  free(qkv);
+  if (!encoded)
+    return NULL;
+
+  snprintf(search_url, sizeof(search_url), "https://itunes.apple.com/search?%s", encoded);
+  free(encoded);
+
+  CHECK_NULL(L_ART, client.input_body = evbuffer_new());
+  client.url = search_url;
+  if (http_client_request(&client, NULL) == 0 && client.response_code == HTTP_OK)
+    root = jparse_obj_from_evbuffer(client.input_body);
+  evbuffer_free(client.input_body);
+
+  if (!root)
+    return NULL;
+
+  if (json_object_object_get_ex(root, "results", &results) &&
+      json_object_is_type(results, json_type_array) &&
+      json_object_array_length(results) > 0)
+    {
+      art100 = jparse_str_from_array(results, 0, "artworkUrl100");
+      if (art100 && art100[0])
+	{
+	  final_url = malloc(strlen(art100) + 16);
+	  if (final_url)
+	    {
+	      snprintf(final_url, strlen(art100) + 16, "%s", art100);
+	      safe_snreplace(final_url, strlen(art100) + 16, "100x100bb", "500x500bb");
+	    }
+	}
+    }
+
+  jparse_free(root);
+  return final_url;
+}
+
+static int
+source_item_netease_get(struct artwork_ctx *ctx)
+{
+  static pthread_mutex_t netease_art_lck = PTHREAD_MUTEX_INITIALIZER;
+  char clean_title[256];
+  char clean_artist[256];
+  char query[512];
+  char *url;
+  int len_ms = 0;
+  int ret;
+
+  if (!ctx->dbmfi || !ctx->dbmfi->title)
+    return ART_E_NONE;
+
+  if (ctx->dbmfi->song_length)
+    safe_atoi32(ctx->dbmfi->song_length, &len_ms);
+
+  clean_artwork_term(ctx->dbmfi->title, clean_title, sizeof(clean_title));
+  clean_artwork_term(ctx->dbmfi->artist, clean_artist, sizeof(clean_artist));
+  if (!clean_title[0])
+    return ART_E_NONE;
+
+  if (clean_artist[0])
+    snprintf(query, sizeof(query), "%s %s", clean_artist, clean_title);
+  else
+    snprintf(query, sizeof(query), "%s", clean_title);
+
+  pthread_mutex_lock(&netease_art_lck);
+  url = netease_artwork_url_find(query, clean_title, clean_artist, len_ms);
+  if (!url)
+    url = itunes_artwork_url_find(query);
+  pthread_mutex_unlock(&netease_art_lck);
+
+  if (!url)
+    return ART_E_NONE;
+
+  snprintf(ctx->path, sizeof(ctx->path), "%s", url);
+  ret = artwork_get_byurl(ctx->evbuf, url, ctx->req_params);
   free(url);
   return ret;
 }
