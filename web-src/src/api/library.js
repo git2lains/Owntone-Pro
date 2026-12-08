@@ -1,36 +1,86 @@
+import { matchesArtistTrack, normalizeArtistName } from '@/lib/ArtistIndex'
 import api from '@/api'
-import { matchesArtistName } from '@/lib/ArtistIndex'
 
 const BASE_URL = './api/library'
 const SEARCH_URL = './api/search'
+const ARTISTS_CACHE_TTL_MS = 30000
+
+let artistsCache = { data: null, expiresAt: 0, mediaKind: '', pending: null }
+
+const clearArtistsCache = () => {
+  artistsCache = { data: null, expiresAt: 0, mediaKind: '', pending: null }
+}
 
 const escapeSmartplString = (value) =>
   String(value || '')
     .replace(/\\/gu, '\\\\')
     .replace(/"/gu, '\\"')
 
-const mergeUniqueTracks = (primary = [], extra = []) => {
+const mergeUniqueTracks = (lists) => {
   const seen = new Set()
   const merged = []
-  for (const item of [...primary, ...extra]) {
-    if (item && !seen.has(item.id)) {
-      seen.add(item.id)
-      merged.push(item)
+  for (const list of lists) {
+    for (const item of list) {
+      if (item && !seen.has(item.id)) {
+        seen.add(item.id)
+        merged.push(item)
+      }
     }
   }
   return merged
 }
 
-const fetchCollabTracks = async (artistName, primaryTracks) => {
-  const safeName = escapeSmartplString(artistName)
-  const collabData = await api.get(SEARCH_URL, {
-    params: { expression: `artist includes "${safeName}"`, type: 'tracks' }
-  })
-  const collabItems = (collabData.tracks?.items || []).filter((track) =>
-    matchesArtistName(track.artist, artistName)
+const collectFulfilledTracks = (results) =>
+  results
+    .filter((res) => res.status === 'fulfilled')
+    .flatMap((res) => res.value?.tracks?.items || [])
+
+const fetchExtraArtistTracks = async (targetName, primaryTracks) => {
+  const canonical = normalizeArtistName(targetName)
+  const safeName = escapeSmartplString(canonical)
+  const results = await Promise.allSettled([
+    api.get(SEARCH_URL, { params: { query: canonical, type: 'tracks' } }),
+    api.get(SEARCH_URL, {
+      params: { expression: `artist includes "${safeName}"`, type: 'tracks' }
+    })
+  ])
+  const matched = collectFulfilledTracks(results).filter((track) =>
+    matchesArtistTrack(track, canonical)
   )
-  const items = mergeUniqueTracks(primaryTracks.items, collabItems)
+  const items = mergeUniqueTracks([primaryTracks.items || [], matched])
   return { ...primaryTracks, items, total: items.length }
+}
+
+const fetchCachedArtists = (mediaKind, forceRefresh) => {
+  const now = Date.now()
+  if (
+    !forceRefresh &&
+    artistsCache.data &&
+    artistsCache.mediaKind === mediaKind &&
+    now < artistsCache.expiresAt
+  ) {
+    return Promise.resolve(artistsCache.data)
+  }
+  if (!forceRefresh && artistsCache.pending && artistsCache.mediaKind === mediaKind) {
+    return artistsCache.pending
+  }
+  const req = api
+    .get(`${BASE_URL}/artists`, { params: { media_kind: mediaKind } })
+    .then((data) => {
+      artistsCache = {
+        data,
+        expiresAt: Date.now() + ARTISTS_CACHE_TTL_MS,
+        mediaKind,
+        pending: null
+      }
+      return data
+    })
+    .catch((err) => {
+      clearArtistsCache()
+      throw err
+    })
+  artistsCache = { ...artistsCache, mediaKind, pending: req }
+  return req
 }
 
 export default {
@@ -41,22 +91,24 @@ export default {
     const primaryData = await api.get(SEARCH_URL, {
       params: { expression: `songartistid is "${artistId}"`, type: 'tracks' }
     })
+    const primary = primaryData.tracks || { items: [], total: 0 }
     if (!artistName || artistName === 'Unknown artist') {
-      return primaryData.tracks
+      return primary
     }
     try {
-      return await fetchCollabTracks(artistName, primaryData.tracks || {})
+      return await fetchExtraArtistTracks(artistName, primary)
     } catch {
-      return primaryData.tracks
+      return primary
     }
   },
-  artists(media_kind = 'music') {
-    return api.get(`${BASE_URL}/artists`, { params: { media_kind } })
+  artists(media_kind = 'music', forceRefresh = false) {
+    return fetchCachedArtists(media_kind, forceRefresh)
   },
   files(directory) {
     return api.get(`${BASE_URL}/files`, { params: { directory } })
   },
   rescan(scan_kind) {
+    clearArtistsCache()
     return api.put('./api/rescan', null, { params: { scan_kind } })
   },
   saveTrackLyrics(id, lyrics) {
@@ -79,9 +131,11 @@ export default {
     return api.get(`${BASE_URL}/tracks/${id}/lyrics`, { params })
   },
   update(scan_kind) {
+    clearArtistsCache()
     return api.put('./api/update', null, { params: { scan_kind } })
   },
   updateTrack(id, attributes = {}) {
+    clearArtistsCache()
     return api.put(`${BASE_URL}/tracks/${id}`, null, { params: attributes })
   }
 }

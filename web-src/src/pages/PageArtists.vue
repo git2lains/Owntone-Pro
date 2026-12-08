@@ -69,7 +69,11 @@
 </template>
 
 <script setup>
-import { ARTIST_ALPHABET, getArtistInitial } from '@/lib/ArtistIndex'
+import {
+  ARTIST_ALPHABET,
+  getArtistInitial,
+  mergeArtistCatalog
+} from '@/lib/ArtistIndex'
 import { computed, onMounted, ref } from 'vue'
 import ArtistAvatar from '@/components/ArtistAvatar.vue'
 import ArtistSearch from '@/components/ArtistSearch.vue'
@@ -159,7 +163,11 @@ const letterLabel = (letter) => {
 }
 
 const openArtist = (artist) => {
-  router.push({ name: 'artist-tracks', params: { id: artist.id } })
+  router.push({
+    name: 'artist-tracks',
+    params: { id: artist.id },
+    query: { name: artist.name }
+  })
 }
 
 const toggleSort = () => {
@@ -170,7 +178,9 @@ onMounted(async () => {
   loading.value = true
   try {
     const data = await library.artists('music')
-    artists.value = data.items || []
+    artists.value = mergeArtistCatalog(data?.items || [])
+  } catch {
+    artists.value = []
   } finally {
     loading.value = false
   }

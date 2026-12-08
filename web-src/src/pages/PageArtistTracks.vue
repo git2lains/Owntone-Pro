@@ -4,7 +4,7 @@
       <div class="artist-hero">
         <artist-avatar
           :artwork-url="artist.artwork_url || ''"
-          :name="artist.name || ''"
+          :name="displayArtistName"
           size="md"
         />
         <div class="artist-hero-meta">
@@ -88,6 +88,7 @@ import { GroupedList } from '@/lib/GroupedList'
 import ListTracks from '@/components/ListTracks.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
 import library from '@/api/library'
+import { normalizeArtistName } from '@/lib/ArtistIndex'
 import queue from '@/api/queue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -142,17 +143,37 @@ const trackUris = computed(() =>
   filteredTracks.value.map((item) => item.uri).join(',')
 )
 
+const displayArtistName = computed(() => {
+  const queryName = String(route.query.name || '').trim()
+  if (queryName) {
+    return queryName
+  }
+  return normalizeArtistName(artist.value.name) || t('page.artists.title')
+})
+
+const albumCount = computed(() => {
+  const uniqueAlbums = new Set(
+    rawTracks.value
+      .map((item) => item.album_id || item.album)
+      .filter(Boolean)
+  )
+  if (uniqueAlbums.size > 0) {
+    return uniqueAlbums.size
+  }
+  return artist.value.album_count || 0
+})
+
 const heading = computed(() => ({
   subtitle: [
     { count: rawTracks.value.length, key: 'data.tracks' },
-    { count: artist.value.album_count || 0, key: 'data.albums' }
+    { count: albumCount.value, key: 'data.albums' }
   ],
-  title: artist.value.name || t('page.artists.title')
+  title: displayArtistName.value
 }))
 
 const addAllToSonglist = () => {
   songlistsStore.openAddModal({
-    title: artist.value.name || '',
+    title: displayArtistName.value,
     trackIds: rawTracks.value.map((item) => item.id)
   })
 }
@@ -163,17 +184,25 @@ const playAll = (shuffle) => {
   }
 }
 
+const fetchArtistBundle = async (artistId) => {
+  const info = (await library.artist(artistId)) || {}
+  const targetName = String(route.query.name || info.name || '')
+  const tracksData = await library.artistTracks(artistId, targetName)
+  return { info, items: tracksData?.items || [] }
+}
+
 const loadArtist = async () => {
-  const artistId = route.params.id
-  if (!artistId) {
+  if (!route.params.id) {
     return
   }
   loading.value = true
   filterText.value = ''
   try {
-    artist.value = (await library.artist(artistId)) || {}
-    const tracksData = await library.artistTracks(artistId, artist.value.name)
-    rawTracks.value = tracksData?.items || []
+    const bundle = await fetchArtistBundle(route.params.id)
+    artist.value = bundle.info
+    rawTracks.value = bundle.items
+  } catch {
+    rawTracks.value = []
   } finally {
     loading.value = false
   }

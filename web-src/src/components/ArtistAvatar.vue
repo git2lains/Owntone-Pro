@@ -5,6 +5,7 @@
       :src="artworkUrl"
       :alt="name"
       class="artist-avatar-img"
+      decoding="async"
       loading="lazy"
       @error="failed = true"
     />

@@ -89,20 +89,141 @@ export const getArtistInitial = (name = '') => {
   return '#'
 }
 
+const STAGE_PREFIX_RE =
+  /^(?:[A-Za-z0-9]+(?:[._][A-Za-z0-9]+)+[._\s]*|[A-Za-z0-9]{1,8}[._\s]+)(?=[\p{Script=Han}])/u
+
 export const splitArtistNames = (raw = '') =>
   String(raw)
     .split(/\s*(?:[/、,&＆]| _ |feat\.?|ft\.?)\s*/iu)
     .map((part) => part.trim())
     .filter(Boolean)
 
+export const normalizeArtistName = (raw = '') => {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed || trimmed === 'Unknown artist') {
+    return trimmed
+  }
+  const stripped = trimmed.replace(STAGE_PREFIX_RE, '').trim()
+  if (stripped) {
+    return stripped
+  }
+  return trimmed
+}
+
+export const normalizeArtistKey = (raw = '') =>
+  normalizeArtistName(raw).replace(/\s+/gu, ' ').toLowerCase()
+
+const extractFilenameArtists = (path = '') => {
+  const filename = String(path || '').split('/').pop() || ''
+  const dotIdx = filename.lastIndexOf('.')
+  let base = filename
+  if (dotIdx > 0) {
+    base = filename.slice(0, dotIdx)
+  }
+  const sepIdx = base.indexOf(' - ')
+  if (sepIdx <= 0) {
+    return ''
+  }
+  return base.slice(0, sepIdx)
+}
+
 export const matchesArtistName = (trackArtist, targetName) => {
-  const target = String(targetName || '').trim().toLowerCase()
-  if (!target) {
+  const targetKey = normalizeArtistKey(targetName)
+  if (!targetKey) {
     return false
   }
-  const current = String(trackArtist || '').trim().toLowerCase()
-  if (current === target) {
+  if (normalizeArtistKey(trackArtist) === targetKey) {
     return true
   }
-  return splitArtistNames(current).includes(target)
+  return splitArtistNames(trackArtist).some(
+    (part) => normalizeArtistKey(part) === targetKey
+  )
+}
+
+export const matchesArtistTrack = (track, targetName) => {
+  if (!track || !targetName) {
+    return false
+  }
+  const candidates = [
+    track.artist,
+    track.album_artist,
+    extractFilenameArtists(track.path)
+  ]
+  return candidates.some((field) => matchesArtistName(field, targetName))
+}
+
+const pickPreferredIdentity = (existing, incoming, meta) => {
+  const incomingBetter =
+    (!meta.prevSolo && meta.isSolo) ||
+    (meta.prevSolo === meta.isSolo &&
+      (incoming.track_count || 0) > meta.bestCount)
+  if (incomingBetter) {
+    return {
+      bestCount: incoming.track_count || 0,
+      id: incoming.id,
+      prevSolo: meta.isSolo,
+      uri: incoming.uri
+    }
+  }
+  return {
+    bestCount: meta.bestCount,
+    id: existing.id,
+    prevSolo: meta.prevSolo,
+    uri: existing.uri
+  }
+}
+
+const chooseMergedItem = (existing, incoming, meta) => {
+  const pref = pickPreferredIdentity(existing, incoming, meta)
+  return {
+    merged: {
+      ...existing,
+      album_count: Math.max(
+        existing.album_count || 0,
+        incoming.album_count || 0
+      ),
+      artwork_url: existing.artwork_url || incoming.artwork_url || '',
+      id: pref.id,
+      track_count: (existing.track_count || 0) + (incoming.track_count || 0),
+      uri: pref.uri
+    },
+    meta: { bestCount: pref.bestCount, prevSolo: pref.prevSolo }
+  }
+}
+
+const initMergedArtist = (state, entry, info) => {
+  state.byKey.set(info.key, { ...entry.item, name: info.displayName })
+  state.meta.set(info.key, {
+    bestCount: entry.item.track_count || 0,
+    prevSolo: entry.isSolo
+  })
+}
+
+const upsertMergedArtist = (state, entry, part) => {
+  const displayName = normalizeArtistName(part)
+  const key = normalizeArtistKey(displayName)
+  const prev = state.byKey.get(key)
+  if (!prev) {
+    initMergedArtist(state, entry, { displayName, key })
+    return
+  }
+  const prevMeta = state.meta.get(key)
+  const next = chooseMergedItem(prev, entry.item, {
+    ...prevMeta,
+    isSolo: entry.isSolo
+  })
+  state.byKey.set(key, next.merged)
+  state.meta.set(key, next.meta)
+}
+
+export const mergeArtistCatalog = (rawItems = []) => {
+  const state = { byKey: new Map(), meta: new Map() }
+  for (const item of rawItems) {
+    const parts = splitArtistNames(item?.name)
+    const entry = { isSolo: parts.length <= 1, item }
+    for (const part of parts) {
+      upsertMergedArtist(state, entry, part)
+    }
+  }
+  return Array.from(state.byKey.values())
 }

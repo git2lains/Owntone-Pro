@@ -121,6 +121,8 @@ struct artwork_ctx {
   struct query_params qp;
   // Not to be used by handler - should the result be cached
   enum artwork_cache cache;
+  // Skip blocking remote lookups (e.g. grid/list group artwork requests)
+  bool skip_online;
 };
 
 /* Definition of an artwork source. Covers both item and group sources.
@@ -1777,7 +1779,7 @@ source_item_discogs_get(struct artwork_ctx *ctx)
   char *url;
   int ret;
 
-  if (!online_source_is_enabled(&discogs_source))
+  if (ctx->skip_online || !online_source_is_enabled(&discogs_source))
     return ART_E_NONE;
 
   url = online_source_search(&discogs_source, ctx);
@@ -1798,7 +1800,7 @@ source_item_coverartarchive_get(struct artwork_ctx *ctx)
   char *url;
   int ret;
 
-  if (!online_source_is_enabled(&musicbrainz_source))
+  if (ctx->skip_online || !online_source_is_enabled(&musicbrainz_source))
     return ART_E_NONE;
 
   // We search Musicbrainz to get the Musicbrainz ID, which we need to get the
@@ -2079,7 +2081,6 @@ itunes_artwork_url_find(const char *query)
 static int
 source_item_netease_get(struct artwork_ctx *ctx)
 {
-  static pthread_mutex_t netease_art_lck = PTHREAD_MUTEX_INITIALIZER;
   char clean_title[256];
   char clean_artist[256];
   char query[512];
@@ -2087,7 +2088,7 @@ source_item_netease_get(struct artwork_ctx *ctx)
   int len_ms = 0;
   int ret;
 
-  if (!ctx->dbmfi || !ctx->dbmfi->title)
+  if (ctx->skip_online || !ctx->dbmfi || !ctx->dbmfi->title)
     return ART_E_NONE;
 
   if (ctx->dbmfi->song_length)
@@ -2103,19 +2104,27 @@ source_item_netease_get(struct artwork_ctx *ctx)
   else
     snprintf(query, sizeof(query), "%s", clean_title);
 
-  pthread_mutex_lock(&netease_art_lck);
   url = netease_artwork_url_find(query, clean_title, clean_artist, len_ms);
-  if (!url)
-    url = itunes_artwork_url_find(query);
-  pthread_mutex_unlock(&netease_art_lck);
+  if (url)
+    {
+      snprintf(ctx->path, sizeof(ctx->path), "%s", url);
+      ret = artwork_get_byurl(ctx->evbuf, url, ctx->req_params);
+      free(url);
+      if (ret > 0)
+	return ret;
+    }
 
+  url = itunes_artwork_url_find(query);
   if (!url)
     return ART_E_NONE;
 
   snprintf(ctx->path, sizeof(ctx->path), "%s", url);
   ret = artwork_get_byurl(ctx->evbuf, url, ctx->req_params);
   free(url);
-  return ret;
+  if (ret > 0)
+    return ret;
+
+  return ART_E_NONE;
 }
 
 #ifdef SPOTIFY
@@ -2278,10 +2287,68 @@ source_queue_item_artwork_url_get(struct artwork_ctx *ctx)
 
 /* --------------------------- SOURCE PROCESSING --------------------------- */
 
+#define ARTWORK_MAX_ITEM_CANDIDATES 32
+
+struct artwork_item_candidate {
+  struct db_media_file_info dbmfi;
+  int id;
+  uint32_t data_kind;
+  uint32_t media_kind;
+};
+
+static void
+artwork_item_candidate_free(struct artwork_item_candidate *c)
+{
+  free(c->dbmfi.artwork);
+  free(c->dbmfi.song_length);
+  free(c->dbmfi.path);
+  free(c->dbmfi.title);
+  free(c->dbmfi.artist);
+  free(c->dbmfi.album);
+  memset(c, 0, sizeof(*c));
+}
+
+static void
+artwork_item_candidates_free(struct artwork_item_candidate *list, size_t count)
+{
+  for (size_t k = 0; k < count; k++)
+    artwork_item_candidate_free(&list[k]);
+  free(list);
+}
+
+static int
+artwork_item_candidate_copy(struct artwork_item_candidate *dst, const struct db_media_file_info *src)
+{
+  int invalid;
+
+  memset(dst, 0, sizeof(*dst));
+  invalid = (safe_atoi32(src->id, &dst->id) < 0) ||
+            (safe_atou32(src->data_kind, &dst->data_kind) < 0) ||
+            (safe_atou32(src->media_kind, &dst->media_kind) < 0) ||
+            (dst->data_kind > 30);
+  if (invalid)
+    {
+      DPRINTF(E_LOG, L_ART, "Error converting dbmfi id, data_kind or media_kind to number for '%s'\n", src->path);
+      return -1;
+    }
+
+  dst->dbmfi.artwork = src->artwork ? strdup(src->artwork) : NULL;
+  dst->dbmfi.song_length = src->song_length ? strdup(src->song_length) : NULL;
+  dst->dbmfi.path = src->path ? strdup(src->path) : NULL;
+  dst->dbmfi.title = src->title ? strdup(src->title) : NULL;
+  dst->dbmfi.artist = src->artist ? strdup(src->artist) : NULL;
+  dst->dbmfi.album = src->album ? strdup(src->album) : NULL;
+  return 0;
+}
+
 static int
 process_file_items(struct artwork_ctx *ctx, int item_mode)
 {
   struct db_media_file_info dbmfi;
+  struct artwork_item_candidate *candidates = NULL;
+  size_t count = 0;
+  size_t cap = 0;
+  bool skip_items = false;
   int i;
   int ret;
 
@@ -2293,24 +2360,61 @@ process_file_items(struct artwork_ctx *ctx, int item_mode)
       return -1;
     }
 
-  while ((ret = db_query_fetch_file(&dbmfi, &ctx->qp)) == 0)
+  // Snapshot candidate metadata and end the DB cursor before running handlers,
+  // so slow file/network artwork work never holds SQLite read locks.
+  while (count < ARTWORK_MAX_ITEM_CANDIDATES && (ret = db_query_fetch_file(&dbmfi, &ctx->qp)) == 0)
     {
       // Save the first songalbumid, might need it for process_group() if this search doesn't give anything
       if (!ctx->persistentid)
 	safe_atoi64(dbmfi.songalbumid, &ctx->persistentid);
 
       if (item_mode && !ctx->individual)
-	goto no_artwork;
-
-      ret = (safe_atoi32(dbmfi.id, &ctx->id) < 0) ||
-            (safe_atou32(dbmfi.data_kind, &ctx->data_kind) < 0) ||
-            (safe_atou32(dbmfi.media_kind, &ctx->media_kind) < 0) ||
-            (ctx->data_kind > 30);
-      if (ret)
 	{
-	  DPRINTF(E_LOG, L_ART, "Error converting dbmfi id, data_kind or media_kind to number for '%s'\n", dbmfi.path);
-	  continue;
+	  skip_items = true;
+	  break;
 	}
+
+      if (count == cap)
+	{
+	  size_t new_cap = cap ? cap * 2 : 4;
+	  struct artwork_item_candidate *tmp;
+
+	  if (new_cap > ARTWORK_MAX_ITEM_CANDIDATES)
+	    new_cap = ARTWORK_MAX_ITEM_CANDIDATES;
+	  tmp = realloc(candidates, new_cap * sizeof(*candidates));
+	  if (!tmp)
+	    {
+	      DPRINTF(E_LOG, L_ART, "Out of memory collecting artwork candidates\n");
+	      ctx->cache = NEVER;
+	      break;
+	    }
+	  candidates = tmp;
+	  cap = new_cap;
+	}
+
+      if (artwork_item_candidate_copy(&candidates[count], &dbmfi) == 0)
+	count++;
+    }
+
+  if (ret < 0)
+    {
+      DPRINTF(E_LOG, L_ART, "Error fetching results\n");
+      ctx->cache = NEVER;
+    }
+
+  db_query_end(&ctx->qp);
+
+  if (skip_items || count == 0)
+    {
+      artwork_item_candidates_free(candidates, count);
+      return -1;
+    }
+
+  for (size_t k = 0; k < count; k++)
+    {
+      ctx->id = candidates[k].id;
+      ctx->data_kind = candidates[k].data_kind;
+      ctx->media_kind = candidates[k].media_kind;
 
       for (i = 0; artwork_item_source[i].handler; i++)
 	{
@@ -2326,40 +2430,32 @@ process_file_items(struct artwork_ctx *ctx, int item_mode)
 
 	  DPRINTF(E_SPAM, L_ART, "Checking item source '%s'\n", artwork_item_source[i].name);
 
-	  ctx->dbmfi = &dbmfi;
+	  ctx->dbmfi = &candidates[k].dbmfi;
 	  ret = artwork_item_source[i].handler(ctx);
 	  ctx->dbmfi = NULL;
 
 	  if (ret > 0)
 	    {
-	      DPRINTF(E_DBG, L_ART, "Artwork for '%s' found in source '%s'\n", dbmfi.title, artwork_item_source[i].name);
+	      DPRINTF(E_DBG, L_ART, "Artwork for '%s' found in source '%s'\n", candidates[k].dbmfi.title, artwork_item_source[i].name);
 	      ctx->cache = artwork_item_source[i].cache;
-	      db_query_end(&ctx->qp);
+	      artwork_item_candidates_free(candidates, count);
 	      return ret;
 	    }
 	  else if (ret == ART_E_ABORT)
 	    {
-	      DPRINTF(E_DBG, L_ART, "Source '%s' stopped search for artwork for '%s'\n", artwork_item_source[i].name, dbmfi.title);
+	      DPRINTF(E_DBG, L_ART, "Source '%s' stopped search for artwork for '%s'\n", artwork_item_source[i].name, candidates[k].dbmfi.title);
 	      ctx->cache = NEVER;
 	      break;
 	    }
 	  else if (ret == ART_E_ERROR)
 	    {
-	      DPRINTF(E_LOG, L_ART, "Source '%s' returned an error for '%s'\n", artwork_item_source[i].name, dbmfi.title);
+	      DPRINTF(E_LOG, L_ART, "Source '%s' returned an error for '%s'\n", artwork_item_source[i].name, candidates[k].dbmfi.title);
 	      ctx->cache = NEVER;
 	    }
 	}
     }
 
-  if (ret < 0)
-    {
-      DPRINTF(E_LOG, L_ART, "Error fetching results\n");
-      ctx->cache = NEVER;
-    }
-
- no_artwork:
-  db_query_end(&ctx->qp);
-
+  artwork_item_candidates_free(candidates, count);
   return -1;
 }
 
@@ -2550,6 +2646,7 @@ artwork_get_by_group_id(struct evbuffer *evbuf, int id, int max_w, int max_h, in
   ctx.req_params.max_h = max_h;
   ctx.req_params.format = format;
   ctx.cache = ON_FAILURE;
+  ctx.skip_online = true;
   ctx.individual = cfg_getbool(cfg_getsec(cfg, "library"), "artwork_individual");
 
   ret = process_group(&ctx);
@@ -2562,6 +2659,9 @@ artwork_get_by_group_id(struct evbuffer *evbuf, int id, int max_w, int max_h, in
     }
 
   DPRINTF(E_DBG, L_ART, "No artwork found for group %d\n", id);
+
+  if (ctx.skip_online)
+    ctx.cache = NEVER;
 
   if (ctx.cache & ON_FAILURE)
     cache_artwork_add(CACHE_ARTWORK_GROUP, ctx.persistentid, max_w, max_h, 0, "", evbuf);

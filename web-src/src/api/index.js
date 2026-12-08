@@ -4,10 +4,12 @@ import { useNotificationsStore } from '@/stores/notifications'
 
 const { t } = i18n.global
 
+api.defaults.timeout = 15000
+
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error.request.status && error.request.responseURL) {
+    if (error.request?.status && error.request?.responseURL) {
       useNotificationsStore().add({
         text: t('server.request-failed', {
           cause: error.request.statusText,
