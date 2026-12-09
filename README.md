@@ -118,3 +118,9 @@ Open `http://<your-server-ip>:3689` in your browser.
 ## Upstream & License
 - Upstream project: [OwnTone Documentation](https://owntone.github.io/owntone-server/)
 - License: GNU General Public License v2.0 (see [COPYING](COPYING))
+
+---
+
+## Author
+
+- Personal Site: [https://git2lains.github.io/personal-site](https://git2lains.github.io/personal-site)
