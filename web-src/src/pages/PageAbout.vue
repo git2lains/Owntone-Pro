@@ -49,6 +49,17 @@
           })
         "
       />
+      <div class="is-size-7 mt-2 has-text-grey">
+        <span>by </span>
+        <a
+          href="https://git2lains.github.io/personal-site"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="has-text-link"
+        >
+          lains
+        </a>
+      </div>
     </template>
   </content-with-heading>
 </template>
